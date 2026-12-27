@@ -1,0 +1,24 @@
+---
+import Base from "../layouts/Base.astro";
+import LibraryBrowser from "../components/LibraryBrowser";
+import { listLibrary } from "../lib/queries";
+
+const items = listLibrary(["movie", "show"]);
+---
+
+<Base title="Screen" current="/screen">
+  <h1 class="display" style="font-size: 3.2rem; margin: 1.2rem 0 0.3rem;">Movies and TV</h1>
+  <p class="meta">Trakt watched history and watchlist, with TMDB posters cached locally.</p>
+  <LibraryBrowser
+    client:load
+    items={items}
+    typeFilter
+    ratingFilter
+    empty="No movies or shows yet. Add TRAKT_CLIENT_ID and sync from Admin."
+    tabs={[
+      { id: "all", label: "All" },
+      { id: "completed", label: "Watched", status: "completed" },
+      { id: "watchlist", label: "Watchlist", status: "watchlist" },
+    ]}
+  />
+</Base>

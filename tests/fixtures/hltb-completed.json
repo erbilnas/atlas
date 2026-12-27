@@ -1,0 +1,210 @@
+{
+  "data": {
+    "count": 2,
+    "gamesList": [
+      {
+        "id": 53646299,
+        "custom_title": "Grand Theft Auto VI",
+        "platform": "PlayStation 5",
+        "play_storefront": "PlayStation Store",
+        "list_playing": 0,
+        "list_backlog": 0,
+        "list_replay": 0,
+        "list_custom": 0,
+        "list_custom2": 0,
+        "list_custom3": 0,
+        "list_comp": 1,
+        "list_retired": 0,
+        "comp_main": 0,
+        "comp_plus": 440820,
+        "comp_100": 0,
+        "comp_speed": 0,
+        "comp_speed100": 0,
+        "comp_main_notes": "",
+        "comp_plus_notes": "",
+        "comp_100_notes": "",
+        "comp_speed_notes": "",
+        "comp_speed100_notes": "",
+        "invested_pro": 440820,
+        "invested_sp": 440820,
+        "invested_spd": 0,
+        "invested_co": 0,
+        "invested_mp": 0,
+        "play_count": 1,
+        "play_dlc": 0,
+        "review_score": 100,
+        "review_notes": "",
+        "retired_notes": "",
+        "date_start": "2026-11-19",
+        "date_complete": "2026-12-25",
+        "date_updated": "2026-12-24 21:30:04",
+        "date_added": "2026-02-26 21:40:33",
+        "play_video": "",
+        "play_notes": "",
+        "game_id": 104609,
+        "game_image": "104609_Grand_Theft_Auto_VI.png",
+        "game_type": "game",
+        "release_world": "2026-11-19",
+        "comp_all": 313306,
+        "comp_plus_g": 330700,
+        "review_score_g": 93
+      },
+      {
+        "id": 58220514,
+        "custom_title": "Super Mario Bros. Wonder",
+        "platform": "Nintendo Switch",
+        "play_storefront": "Nintendo eShop",
+        "list_playing": 0,
+        "list_backlog": 0,
+        "list_replay": 0,
+        "list_custom": 0,
+        "list_custom2": 0,
+        "list_custom3": 0,
+        "list_comp": 1,
+        "list_retired": 0,
+        "comp_main": 0,
+        "comp_plus": 41280,
+        "comp_100": 0,
+        "comp_speed": 0,
+        "comp_speed100": 0,
+        "comp_main_notes": "",
+        "comp_plus_notes": "",
+        "comp_100_notes": "",
+        "comp_speed_notes": "",
+        "comp_speed100_notes": "",
+        "invested_pro": 41280,
+        "invested_sp": 41280,
+        "invested_spd": 0,
+        "invested_co": 0,
+        "invested_mp": 0,
+        "play_count": 1,
+        "play_dlc": 0,
+        "review_score": 80,
+        "review_notes": "",
+        "retired_notes": "",
+        "date_start": "2026-09-19",
+        "date_complete": "2026-11-18",
+        "date_updated": "2026-11-18 16:55:05",
+        "date_added": "2026-09-19 13:10:04",
+        "play_video": "",
+        "play_notes": "",
+        "game_id": 130444,
+        "game_image": "130444_Super_Mario_Bros_Wonder.jpg",
+        "game_type": "game",
+        "release_world": "2023-10-20",
+        "comp_all": 53833,
+        "comp_plus_g": 49519,
+        "review_score_g": 87
+      }
+    ],
+    "total": 1067,
+    "platformList": [
+      {
+        "platform": "Android",
+        "count_total": 14
+      },
+      {
+        "platform": "Browser",
+        "count_total": 1
+      },
+      {
+        "platform": "Game Boy Advance",
+        "count_total": 7
+      },
+      {
+        "platform": "Linux",
+        "count_total": 2
+      },
+      {
+        "platform": "MSX",
+        "count_total": 2
+      },
+      {
+        "platform": "Mac",
+        "count_total": 1
+      },
+      {
+        "platform": "Meta Quest",
+        "count_total": 4
+      },
+      {
+        "platform": "NES",
+        "count_total": 6
+      },
+      {
+        "platform": "Nintendo DS",
+        "count_total": 1
+      },
+      {
+        "platform": "Nintendo Switch",
+        "count_total": 10
+      },
+      {
+        "platform": "Nintendo Switch 2",
+        "count_total": 1
+      },
+      {
+        "platform": "PC",
+        "count_total": 726
+      },
+      {
+        "platform": "PlayStation",
+        "count_total": 4
+      },
+      {
+        "platform": "PlayStation 2",
+        "count_total": 35
+      },
+      {
+        "platform": "PlayStation 3",
+        "count_total": 6
+      },
+      {
+        "platform": "PlayStation 4",
+        "count_total": 33
+      },
+      {
+        "platform": "PlayStation 5",
+        "count_total": 76
+      },
+      {
+        "platform": "PlayStation Portable",
+        "count_total": 5
+      },
+      {
+        "platform": "Windows Phone",
+        "count_total": 13
+      },
+      {
+        "platform": "Xbox",
+        "count_total": 1
+      },
+      {
+        "platform": "Xbox 360",
+        "count_total": 2
+      },
+      {
+        "platform": "Xbox One",
+        "count_total": 20
+      },
+      {
+        "platform": "Xbox Series X/S",
+        "count_total": 94
+      },
+      {
+        "platform": "iOS",
+        "count_total": 3
+      }
+    ],
+    "summaryData": {
+      "playCount": 1067,
+      "dlcCount": 79,
+      "reviewTotal": 24020,
+      "reviewCount": 316,
+      "totalPlayedSp": 39418505,
+      "totalPlayedMp": 4100700,
+      "toBeatListed": 20828930,
+      "uniqueGameCount": 912
+    }
+  }
+}

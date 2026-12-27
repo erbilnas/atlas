@@ -1,0 +1,215 @@
+{
+  "success": true,
+  "games": [
+    {
+      "master_id": 1032409,
+      "master_playerid": 2157897,
+      "earned_awards": 28,
+      "earned_points": 510,
+      "completion_date": 0,
+      "beaten": null,
+      "mythic_date": null,
+      "lastplayed": 1798147568,
+      "playtime": "122h 27m",
+      "privacy_level": null,
+      "m_earned_awards": null,
+      "m_possible_awards": null,
+      "m_completion_date": null,
+      "earned_exp": 3577,
+      "earned_bronze": 26,
+      "earned_silver": 1,
+      "earned_gold": 1,
+      "earned_platinum": 0,
+      "isInvalidated": false,
+      "privacy": "game-visible",
+      "status": "partial",
+      "completion_information": false,
+      "percent": 48.0,
+      "lastunlock": 0,
+      "firstplayed": 0,
+      "completion_date_utc": 0,
+      "lastplayed_utc": 1798147568,
+      "total_awards": 55,
+      "resource_standard": "https://m.exophase.com/psn/games/m/57d5j05.png?41323329008d7561f6901aa1aae05ab2",
+      "resource_small": "https://m.exophase.com/psn/games/s/57d5j05.png?41323329008d7561f6901aa1aae05ab2",
+      "resource_tile": "https://m.exophase.com/psn/games/t/57d5j05.png?41323329008d7561f6901aa1aae05ab2",
+      "playtimeUnits": {
+        "hours": 122,
+        "minutes": 27
+      },
+      "meta": {
+        "master_id": 1032409,
+        "total_awards": 55,
+        "title": "Grand Theft Auto VI",
+        "environment_slug": "psn",
+        "platforms": [
+          {
+            "termTaxonomyId": 9,
+            "termId": 9,
+            "name": "PS5",
+            "slug": "ps5"
+          }
+        ],
+        "regions": null,
+        "endpoint_awards": "https://www.exophase.com/game/grand-theft-auto-vi-psn/trophies/#2157897"
+      }
+    },
+    {
+      "master_id": 417785,
+      "master_playerid": 2157897,
+      "earned_awards": 1,
+      "earned_points": 15,
+      "completion_date": 0,
+      "beaten": null,
+      "mythic_date": null,
+      "lastplayed": 1796088123,
+      "playtime": "3h 56m",
+      "privacy_level": null,
+      "m_earned_awards": null,
+      "m_possible_awards": null,
+      "m_completion_date": null,
+      "earned_exp": 191,
+      "earned_bronze": 1,
+      "earned_silver": 0,
+      "earned_gold": 0,
+      "earned_platinum": 0,
+      "isInvalidated": false,
+      "privacy": "game-visible",
+      "status": "partial",
+      "completion_information": false,
+      "percent": 1.0,
+      "lastunlock": 0,
+      "firstplayed": 0,
+      "completion_date_utc": 0,
+      "lastplayed_utc": 1796088123,
+      "total_awards": 48,
+      "resource_standard": "https://m.exophase.com/psn/games/m/355e756.png?c03c44b2e18ff5b66d163913dac5ee9c",
+      "resource_small": "https://m.exophase.com/psn/games/s/355e756.png?c03c44b2e18ff5b66d163913dac5ee9c",
+      "resource_tile": "https://m.exophase.com/psn/games/t/355e756.png?c03c44b2e18ff5b66d163913dac5ee9c",
+      "playtimeUnits": {
+        "hours": 3,
+        "minutes": 56
+      },
+      "meta": {
+        "master_id": 417785,
+        "total_awards": 48,
+        "title": "Call of Duty: Black Ops Cold War",
+        "environment_slug": "psn",
+        "platforms": [
+          {
+            "termTaxonomyId": 9,
+            "termId": 9,
+            "name": "PS5",
+            "slug": "ps5"
+          }
+        ],
+        "regions": null,
+        "endpoint_awards": "https://www.exophase.com/game/call-of-duty-black-ops-cold-war-psn/trophies/#2157897"
+      }
+    },
+    {
+      "master_id": 1009387,
+      "master_playerid": 2157897,
+      "earned_awards": 0,
+      "completion_date": 0,
+      "beaten": null,
+      "mythic_date": null,
+      "lastplayed": 1796077933,
+      "playtime": "3h 38m",
+      "privacy_level": null,
+      "m_earned_awards": null,
+      "m_possible_awards": null,
+      "m_completion_date": null,
+      "earned_exp": 0,
+      "earned_bronze": 0,
+      "earned_silver": 0,
+      "earned_gold": 0,
+      "earned_platinum": 0,
+      "isInvalidated": false,
+      "privacy": "game-visible",
+      "status": "partial",
+      "completion_information": false,
+      "percent": 0,
+      "lastunlock": 0,
+      "firstplayed": 0,
+      "completion_date_utc": 0,
+      "lastplayed_utc": 1796077933,
+      "total_awards": 47,
+      "resource_standard": "https://m.exophase.com/psn/games/m/578gb87.png?aac49748dfcc17a0a72eb8031a8ae9e5",
+      "resource_small": "https://m.exophase.com/psn/games/s/578gb87.png?aac49748dfcc17a0a72eb8031a8ae9e5",
+      "resource_tile": "https://m.exophase.com/psn/games/t/578gb87.png?aac49748dfcc17a0a72eb8031a8ae9e5",
+      "playtimeUnits": {
+        "hours": 3,
+        "minutes": 38
+      },
+      "meta": {
+        "master_id": 1009387,
+        "total_awards": 47,
+        "title": "EA SPORTS FC 27",
+        "environment_slug": "psn",
+        "platforms": [
+          {
+            "termTaxonomyId": 9,
+            "termId": 9,
+            "name": "PS5",
+            "slug": "ps5"
+          }
+        ],
+        "regions": null,
+        "endpoint_awards": "https://www.exophase.com/game/ea-sports-fc-27-psn/trophies/#2157897"
+      }
+    },
+    {
+      "master_id": 845973,
+      "master_playerid": 873078,
+      "earned_awards": 15,
+      "completion_date": 1794943819,
+      "beaten": null,
+      "mythic_date": null,
+      "lastplayed": 1794943819,
+      "playtime": "2h 46m",
+      "privacy_level": null,
+      "m_earned_awards": null,
+      "m_possible_awards": null,
+      "m_completion_date": null,
+      "earned_exp": 649,
+      "earned_bronze": null,
+      "earned_silver": null,
+      "earned_gold": null,
+      "earned_platinum": null,
+      "isInvalidated": false,
+      "privacy": "game-visible",
+      "status": "complete",
+      "completion_information": false,
+      "percent": 100.0,
+      "lastunlock": 0,
+      "firstplayed": 0,
+      "completion_date_utc": 1794943819,
+      "lastplayed_utc": 1794943819,
+      "total_awards": 15,
+      "resource_standard": "https://m.exophase.com/steam/games/m/704ej83.png?58a0ba1e6d099b6bac34b361068e7b48",
+      "resource_small": "https://m.exophase.com/steam/games/s/704ej83.png?58a0ba1e6d099b6bac34b361068e7b48",
+      "resource_tile": "https://m.exophase.com/steam/games/t/704ej83.png?58a0ba1e6d099b6bac34b361068e7b48",
+      "playtimeUnits": {
+        "hours": 2,
+        "minutes": 46
+      },
+      "meta": {
+        "master_id": 845973,
+        "total_awards": 15,
+        "title": "Loot Loop",
+        "environment_slug": "steam",
+        "platforms": [
+          {
+            "termTaxonomyId": 12,
+            "termId": 12,
+            "name": "Steam",
+            "slug": "steam"
+          }
+        ],
+        "regions": null,
+        "endpoint_awards": "https://www.exophase.com/game/loot-loop-steam/achievements/#873078"
+      }
+    }
+  ]
+}

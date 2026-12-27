@@ -1,0 +1,114 @@
+---
+import Base from "../layouts/Base.astro";
+import { coverUrl, getDashboard } from "../lib/queries";
+
+const dash = getDashboard();
+const mosaic = [...dash.active, ...dash.recent].slice(0, 8);
+const mosaicSlots = mosaic.length > 0 ? mosaic : Array.from({ length: 8 }, () => null);
+const categories = [
+  { href: "/games", label: "Games", count: dash.counts.game, tone: "var(--color-game)" },
+  { href: "/books", label: "Books", count: dash.counts.book, tone: "var(--color-book)" },
+  { href: "/screen", label: "Screen", count: dash.counts.screen, tone: "var(--color-screen)" },
+  { href: "/boardgames", label: "Board games", count: dash.counts.boardgame, tone: "var(--color-board)" },
+  { href: "/theater", label: "Theater", count: dash.counts.theater, tone: "var(--color-theater)" },
+];
+---
+
+<Base title="Dashboard" current="/">
+  <section class="plate">
+    <div>
+      <h1 class="display" style="font-size: clamp(4.2rem, 10vw, 7.4rem); line-height: 0.88; margin: 0.2rem 0 1rem;">
+        Atlas
+      </h1>
+      <p class="meta" style="max-width: 32rem;">
+        Games, books, films, series, tabletop nights, and stage plays, pulled from the services that already track them.
+      </p>
+      <div class="kpi-row" style="margin-top: 2rem;">
+        <div class="kpi"><div class="display" style="font-size: 2rem;">{dash.total}</div><div class="meta">Items</div></div>
+        <div class="kpi"><div class="display" style="font-size: 2rem;">{dash.completed}</div><div class="meta">Completed</div></div>
+        <div class="kpi"><div class="display" style="font-size: 2rem;">{Math.round(dash.hours / 60)}</div><div class="meta">Hours logged</div></div>
+        <div class="kpi"><div class="display" style="font-size: 2rem;">{dash.active.length}</div><div class="meta">In progress</div></div>
+        <div class="kpi"><div class="display" style="font-size: 2rem;">{dash.counts.game}</div><div class="meta">Games</div></div>
+      </div>
+    </div>
+    <div class="mosaic" aria-hidden={mosaic.length === 0}>
+      {
+        mosaicSlots.map((item) => (
+          <a href={item ? `/item/${item.slug}` : "/games"} class="cover">
+            <img src={item ? coverUrl(item.coverImageId, 400) : "/api/images/placeholder"} alt="" />
+          </a>
+        ))
+      }
+    </div>
+  </section>
+
+  <section style="padding-bottom: 2rem;">
+    <h2 class="display" style="font-size: 2.2rem;">In progress</h2>
+    {
+      dash.active.length === 0 ? (
+        <p class="meta">Nothing is marked as playing, reading, or watching yet. Run a sync from Admin.</p>
+      ) : (
+        <div class="card-grid">
+          {dash.active.map((item) => (
+            <a href={`/item/${item.slug}`}>
+              <div class="cover"><img src={coverUrl(item.coverImageId)} alt="" /></div>
+              <strong style="display:block;margin-top:0.45rem;">{item.title}</strong>
+              <div class="meta">{item.status}</div>
+            </a>
+          ))}
+        </div>
+      )
+    }
+  </section>
+
+  <section style="padding-bottom: 2rem;">
+    <h2 class="display" style="font-size: 2.2rem;">Recently finished</h2>
+    {
+      dash.recent.length === 0 ? (
+        <p class="meta">Completed titles will land here after the first successful sync.</p>
+      ) : (
+        <div class="card-grid">
+          {dash.recent.map((item) => (
+            <a href={`/item/${item.slug}`}>
+              <div class="cover"><img src={coverUrl(item.coverImageId)} alt="" /></div>
+              <strong style="display:block;margin-top:0.45rem;">{item.title}</strong>
+              <div class="meta">{item.completedAt ?? "Completed"}</div>
+            </a>
+          ))}
+        </div>
+      )
+    }
+  </section>
+
+  <section style="padding-bottom: 2rem;">
+    <h2 class="display" style="font-size: 2.2rem;">Collections</h2>
+    <div class="kpi-row">
+      {
+        categories.map((category) => (
+          <a class="kpi" href={category.href}>
+            <div class="display" style={`font-size: 2rem; color: ${category.tone};`}>{category.count}</div>
+            <div class="meta">{category.label}</div>
+          </a>
+        ))
+      }
+    </div>
+  </section>
+
+  <section>
+    <h2 class="display" style="font-size: 2.2rem;">Latest sync</h2>
+    {
+      dash.syncs.length === 0 ? (
+        <p class="meta">No sync has run yet.</p>
+      ) : (
+        <ul>
+          {dash.syncs.map((run) => (
+            <li class="meta">
+              {run.source} · {run.status} · {run.itemsUpserted} saved
+              {run.finishedAt ? ` · ${run.finishedAt}` : ""}
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </section>
+</Base>

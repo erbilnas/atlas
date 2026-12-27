@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<plays username="example" userid="1" total="1" page="1">
+  <play id="99" date="2024-06-01" quantity="1" length="120" incomplete="0" nowinstats="0" location="Home">
+    <item name="Gloomhaven" objecttype="thing" objectid="174430">
+      <subtypes>
+        <subtype value="boardgame" />
+      </subtypes>
+    </item>
+  </play>
+</plays>

@@ -1,0 +1,49 @@
+---
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  current?: string;
+}
+
+const { title, current = "" } = Astro.props;
+const links = [
+  { href: "/games", label: "Games" },
+  { href: "/books", label: "Books" },
+  { href: "/screen", label: "Screen" },
+  { href: "/boardgames", label: "Board games" },
+  { href: "/theater", label: "Theater" },
+  { href: "/admin", label: "Admin" },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · Atlas</title>
+    <meta name="description" content="Atlas is a personal media hub for games, books, screen, board games, and theater." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <header class="shell nav-rail">
+      <a href="/" class="display" style="font-size: 1.7rem;" aria-current={current === "/" ? "page" : undefined}>Atlas</a>
+      <nav class="nav-links" aria-label="Primary">
+        {
+          links.map((link) => (
+            <a href={link.href} aria-current={current === link.href ? "page" : undefined}>
+              {link.label}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main class="shell">
+      <slot />
+    </main>
+    <footer class="shell" style="padding: 3rem 0 2rem; color: var(--color-muted);">
+      Personal archive of played, read, watched, and staged work.
+    </footer>
+  </body>
+</html>

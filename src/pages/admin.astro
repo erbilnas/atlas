@@ -1,0 +1,33 @@
+---
+import Base from "../layouts/Base.astro";
+import AdminPanel from "../components/AdminPanel";
+import { readSession } from "../lib/auth";
+import { getDb, schema } from "../db";
+import { latestSyncRuns } from "../lib/sync";
+
+const session = readSession(Astro.request.headers.get("cookie"));
+const items = session
+  ? getDb()
+      .select({ id: schema.mediaItems.id, title: schema.mediaItems.title, slug: schema.mediaItems.slug })
+      .from(schema.mediaItems)
+      .all()
+  : [];
+const runs = session ? latestSyncRuns() : [];
+---
+
+<Base title="Admin" current="/admin">
+  <h1 class="display" style="font-size: 3.2rem; margin: 1.2rem 0 0.4rem;">Admin</h1>
+  {
+    session ? (
+      <>
+        <p class="meta">Signed in as {session.login}. <a href="/api/auth/logout" style="text-decoration:underline;">Log out</a></p>
+        <AdminPanel client:load runs={runs} items={items} />
+      </>
+    ) : (
+      <p class="meta">
+        GitHub sign-in is required.
+        <a class="btn" href="/api/auth/login" style="display:inline-block; margin-left: 0.8rem;">Continue with GitHub</a>
+      </p>
+    )
+  }
+</Base>

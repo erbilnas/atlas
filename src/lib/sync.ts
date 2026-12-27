@@ -1,0 +1,112 @@
+import { desc, eq } from "drizzle-orm";
+import { getDb, schema } from "../db";
+import type { SyncStatus } from "../db/schema";
+import { syncBgg } from "./connectors/bgg";
+import { syncExophase } from "./connectors/exophase";
+import { importGoodreadsCsv } from "./connectors/goodreads";
+import { syncHltb } from "./connectors/hltb";
+import { syncTiyatrolar } from "./connectors/tiyatrolar";
+import { syncTrakt } from "./connectors/trakt";
+import { nowIso } from "./normalize";
+
+export const syncSources = ["hltb", "exophase", "trakt", "goodreads", "bgg", "tiyatrolar"] as const;
+export type SyncSource = (typeof syncSources)[number];
+
+type SyncResult = {
+  processed: number;
+  upserted: number;
+  skipped?: boolean;
+  message?: string;
+};
+
+async function runSource(source: SyncSource, goodreadsCsv?: string): Promise<SyncResult> {
+  switch (source) {
+    case "hltb":
+      return syncHltb();
+    case "exophase":
+      return syncExophase();
+    case "trakt":
+      return syncTrakt();
+    case "bgg":
+      return syncBgg();
+    case "tiyatrolar":
+      return syncTiyatrolar();
+    case "goodreads":
+      if (!goodreadsCsv) {
+        return {
+          processed: 0,
+          upserted: 0,
+          skipped: true,
+          message: "Upload a Goodreads CSV export to import books.",
+        };
+      }
+      return importGoodreadsCsv(goodreadsCsv);
+    default: {
+      const exhaustive: never = source;
+      throw new Error(`Unhandled source: ${exhaustive}`);
+    }
+  }
+}
+
+export async function runSync(source: SyncSource, goodreadsCsv?: string): Promise<{
+  id: number;
+  status: SyncStatus;
+  processed: number;
+  upserted: number;
+  message: string | null;
+}> {
+  const db = getDb();
+  const startedAt = nowIso();
+  const inserted = db
+    .insert(schema.syncRuns)
+    .values({
+      source,
+      status: "running",
+      itemsProcessed: 0,
+      itemsUpserted: 0,
+      startedAt,
+    })
+    .returning({ id: schema.syncRuns.id })
+    .get();
+
+  try {
+    const result = await runSource(source, goodreadsCsv);
+    const status: SyncStatus = result.skipped ? "skipped" : "success";
+    const message = result.message ?? null;
+    db.update(schema.syncRuns)
+      .set({
+        status,
+        itemsProcessed: result.processed,
+        itemsUpserted: result.upserted,
+        message,
+        finishedAt: nowIso(),
+      })
+      .where(eq(schema.syncRuns.id, inserted.id))
+      .run();
+    return { id: inserted.id, status, processed: result.processed, upserted: result.upserted, message };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Sync failed";
+    db.update(schema.syncRuns)
+      .set({
+        status: "failed",
+        message,
+        finishedAt: nowIso(),
+      })
+      .where(eq(schema.syncRuns.id, inserted.id))
+      .run();
+    return { id: inserted.id, status: "failed", processed: 0, upserted: 0, message };
+  }
+}
+
+export async function runAllSyncs(): Promise<Array<Awaited<ReturnType<typeof runSync>>>> {
+  const results = [];
+  for (const source of syncSources) {
+    if (source === "goodreads") continue;
+    results.push(await runSync(source));
+  }
+  return results;
+}
+
+export function latestSyncRuns() {
+  return getDb().select().from(schema.syncRuns).orderBy(desc(schema.syncRuns.id)).limit(20).all();
+}

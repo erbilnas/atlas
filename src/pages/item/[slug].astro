@@ -1,0 +1,72 @@
+---
+import Base from "../../layouts/Base.astro";
+import { coverUrl, getItemBySlug } from "../../lib/queries";
+
+const slug = Astro.params.slug ?? "";
+const detail = getItemBySlug(slug);
+if (!detail) {
+  return Astro.redirect("/");
+}
+const { item, sources, achievements, extension } = detail;
+const tags = extension?.tagsJson ? (JSON.parse(extension.tagsJson) as string[]) : [];
+---
+
+<Base title={item.title}>
+  <article class="item-detail">
+    <div class="cover">
+      <img src={coverUrl(item.coverImageId, 800)} alt="" />
+    </div>
+    <div>
+      <p class="meta">{item.mediaType} · {item.status}</p>
+      <h1 class="display" style="font-size: clamp(2.4rem, 5vw, 4rem); margin: 0.2rem 0 0.6rem;">{item.title}</h1>
+      {item.subtitle ? <p class="meta">{item.subtitle}</p> : null}
+      <p class="meta">
+        {item.releaseYear ? `${item.releaseYear} · ` : ""}
+        {item.rating ? `Rating ${extension?.customRating ?? item.rating}` : "Unrated"}
+        {item.playtimeMinutes ? ` · ${Math.round(((item.playtimeMinutes ?? 0) + (extension?.extraPlaytimeMinutes ?? 0)) / 60)} h` : ""}
+      </p>
+      <ul class="meta">
+        {sources.map((source) => (
+          <li>
+            {source.source}
+            {source.platform ? ` · ${source.platform}` : ""}
+            {source.externalUrl ? (
+              <>
+                {" · "}
+                <a href={source.externalUrl} style="text-decoration: underline;">Source</a>
+              </>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+
+      {
+        achievements.length > 0 ? (
+          <section style="margin-top: 1.5rem;">
+            <h2 class="display" style="font-size: 1.8rem;">Achievements</h2>
+            {achievements.map((row) => (
+              <p class="meta">
+                {row.platform ?? row.environmentSlug}: {row.earnedAwards}/{row.totalAwards} · {row.percent}%
+                {row.earnedPlatinum ? " · Platinum" : ""}
+                {row.awardsUrl ? (
+                  <>
+                    {" · "}
+                    <a href={row.awardsUrl} style="text-decoration: underline;">Exophase</a>
+                  </>
+                ) : null}
+              </p>
+            ))}
+          </section>
+        ) : null
+      }
+
+      <section style="margin-top: 1.5rem;">
+        <h2 class="display" style="font-size: 1.8rem;">Local notes</h2>
+        <p>{extension?.customNotes || "No local notes yet."}</p>
+        {tags.length > 0 ? <p class="meta">{tags.join(", ")}</p> : null}
+        {extension?.customWatchedDate ? <p class="meta">Custom date {extension.customWatchedDate}</p> : null}
+        {extension?.isFavorite ? <p class="meta">Favorite</p> : null}
+      </section>
+    </div>
+  </article>
+</Base>

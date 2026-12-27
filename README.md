@@ -1,2 +1,92 @@
-# atlas
-Atlas: Personal media hub aggregating games, books, movies, TV, board games, and theater.
+# Atlas
+
+Atlas is a personal media hub for `atlas.erbilnas.com`. It aggregates games, books, movies, TV, board games, and theater into one local library.
+
+## Sources
+
+| Collection | Source | Notes |
+| --- | --- | --- |
+| Games | HowLongToBeat | Library lists, playtime, ratings, covers |
+| Achievements | Exophase | Linked onto games by normalized title |
+| Books | Goodreads CSV | CLI import or admin upload |
+| Movies and TV | Trakt.tv + TMDB | Skipped when `TRAKT_CLIENT_ID` is missing |
+| Board games | BoardGameGeek XML API2 | Skipped when `BGG_API_TOKEN` is missing |
+| Theater | tiyatrolar.com.tr | Public watched and watchlist pages |
+
+Local notes, tags, extra playtime, custom dates, and favorites live in `user_extensions`. Sync jobs never overwrite or delete those rows.
+
+## Stack
+
+- Astro 5 with server output and the Node standalone adapter
+- React 19 islands for library filters and the admin panel
+- Tailwind CSS v4
+- SQLite via `better-sqlite3` and Drizzle ORM, WAL enabled
+- Local WebP image cache served from `/api/images/[id]`
+
+## Setup
+
+```bash
+cp .env.example .env
+npm install
+npm run dev
+```
+
+The app listens on `http://localhost:3000`. SQLite and cached images are stored under `ATLAS_DATA_DIR` (default `./data`).
+
+### Goodreads import
+
+```bash
+npm run import:goodreads -- ./goodreads_export.csv
+```
+
+You can also upload the same CSV from `/admin` after GitHub sign-in.
+
+## Scripts
+
+- `npm run dev` start the development server
+- `npm run build` production build
+- `npm start` run the standalone Node server
+- `npm run typecheck` Astro and TypeScript checks
+- `npm test` Vitest unit tests
+
+## Environment
+
+Copy `.env.example` and fill in secrets locally. Do not commit `.env`.
+
+Required for admin access:
+
+- `GITHUB_CLIENT_ID`
+- `GITHUB_CLIENT_SECRET`
+- `SESSION_SECRET`
+- `GITHUB_ADMIN_LOGIN` (defaults to `erbilnas`)
+- `PUBLIC_SITE_URL` set to the public origin, for example `https://atlas.erbilnas.com`
+
+### Production smoke check
+
+After deploy, confirm GitHub login and the admin Goodreads upload against the public host:
+
+```bash
+curl -sI "https://atlas.erbilnas.com/api/auth/login" | grep -i '^location:'
+```
+
+The `redirect_uri` query value must be `https://atlas.erbilnas.com/api/auth/callback`. Then sign in at `/admin` and upload a Goodreads CSV. The upload must succeed instead of returning `403 Cross-site POST form submissions are forbidden`.
+
+Optional source credentials:
+
+- `TRAKT_CLIENT_ID` and `TMDB_API_KEY`
+- `BGG_API_TOKEN`
+
+Public profile identifiers have defaults in `.env.example`.
+
+## Docker
+
+```bash
+docker build -t atlas .
+docker run --rm -p 3000:3000 --env-file .env -v atlas-data:/app/data atlas
+```
+
+The container binds `HOST=0.0.0.0` and `PORT=3000`, runs as the `node` user, and stores data in `/app/data`. If a named volume or bind mount was created by an earlier root image, run `chown -R node:node` on that volume before starting the new container.
+
+## Health
+
+`GET /api/health` returns database status, item counts by type, and the latest sync timestamps.
