@@ -340,7 +340,7 @@ export function cachedImageExists(id: number, width: number): boolean {
 
 export const PLACEHOLDER_SVG = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="400" height="600" viewBox="0 0 400 600" role="img" aria-label="No cover">
-  <rect width="400" height="600" fill="#221e1a"/>
-  <path d="M86 430 L200 150 L314 430" fill="none" stroke="#8d7d66" stroke-width="10" stroke-linejoin="round"/>
-  <circle cx="200" cy="248" r="18" fill="#c4a574"/>
+  <rect width="400" height="600" fill="#EAE5DA"/>
+  <path d="M86 430 L200 150 L314 430" fill="none" stroke="#111110" stroke-width="8"/>
+  <rect x="150" y="448" width="100" height="8" fill="#D9381E"/>
 </svg>`;

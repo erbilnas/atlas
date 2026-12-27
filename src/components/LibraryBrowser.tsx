@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { LibraryCard } from "../lib/queries";
+import type { MediaType } from "../db/schema";
 
 export type LibraryTab = {
   id: string;
@@ -21,11 +22,40 @@ function coverSrc(id: number | null): string {
   return id ? `/api/images/${id}?w=400` : "/api/images/placeholder";
 }
 
+function coverClass(mediaType: MediaType): string {
+  switch (mediaType) {
+    case "game":
+    case "boardgame":
+      return "cover cover-game";
+    case "book":
+    case "movie":
+    case "show":
+    case "theater":
+      return "cover";
+    default: {
+      const exhaustive: never = mediaType;
+      return exhaustive;
+    }
+  }
+}
+
 function matchesTab(item: LibraryCard, tab: LibraryTab | undefined): boolean {
   if (!tab || tab.id === "all") return true;
   if (tab.platinum) return Boolean(item.platinum || (item.achievementPercent ?? 0) >= 100);
   if (tab.status) return item.status === tab.status;
   return true;
+}
+
+function metaLine(item: LibraryCard): string {
+  return [
+    item.platform || item.subtitle || item.status,
+    item.rating ? String(item.rating) : null,
+    item.earnedAwards != null && item.totalAwards != null ? `${item.earnedAwards}/${item.totalAwards}` : null,
+    item.achievementPercent != null ? `${item.achievementPercent}%` : null,
+    item.platinum ? "Platinum" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export default function LibraryBrowser({
@@ -42,6 +72,7 @@ export default function LibraryBrowser({
   const [minRating, setMinRating] = useState("0");
   const [type, setType] = useState("all");
   const [sort, setSort] = useState("title");
+  const [view, setView] = useState<"grid" | "index">("grid");
 
   const platformOptions = useMemo(
     () => [...new Set(items.map((item) => item.platform).filter(Boolean))] as string[],
@@ -67,17 +98,19 @@ export default function LibraryBrowser({
   return (
     <section>
       <div className="toolbar">
-        {tabs.map((entry) => (
-          <button
-            key={entry.id}
-            className="tab"
-            type="button"
-            aria-pressed={tab === entry.id}
-            onClick={() => setTab(entry.id)}
-          >
-            {entry.label}
-          </button>
-        ))}
+        <div className="seg" role="group" aria-label="Status filters">
+          {tabs.map((entry) => (
+            <button
+              key={entry.id}
+              className="tab"
+              type="button"
+              aria-pressed={tab === entry.id}
+              onClick={() => setTab(entry.id)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="toolbar">
         <input
@@ -117,26 +150,57 @@ export default function LibraryBrowser({
           <option value="recent">Recent</option>
           <option value="progress">Progress</option>
         </select>
+        <div className="view-toggle" role="group" aria-label="View">
+          <button className="tab" type="button" aria-pressed={view === "grid"} onClick={() => setView("grid")}>
+            Grid
+          </button>
+          <button className="tab" type="button" aria-pressed={view === "index"} onClick={() => setView("index")}>
+            Index
+          </button>
+        </div>
       </div>
       {visible.length === 0 ? (
-        <p className="meta">{empty}</p>
+        <p className="meta">{items.length === 0 ? empty : "No titles match these filters."}</p>
+      ) : view === "index" ? (
+        <div className="table-scroll">
+        <table className="ledger index-table">
+          <thead>
+            <tr>
+              <th>No.</th>
+              <th>Title</th>
+              <th>Status</th>
+              <th>Year</th>
+              <th>Rating</th>
+              <th>Meta</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((item, index) => (
+              <tr key={item.id}>
+                <td className="mono">{String(index + 1).padStart(2, "0")}</td>
+                <td>
+                  <a href={`/item/${item.slug}`}>{item.title}</a>
+                </td>
+                <td>
+                  <span className={item.platinum ? "badge badge-accent" : "badge badge-muted"}>{item.status}</span>
+                </td>
+                <td className="mono">{item.releaseYear ?? "—"}</td>
+                <td className="mono">{item.rating ?? "—"}</td>
+                <td className="mono">{metaLine(item)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
       ) : (
         <div className="card-grid">
           {visible.map((item) => (
             <a key={item.id} href={`/item/${item.slug}`}>
-              <div className="cover">
+              <div className={coverClass(item.mediaType)}>
                 <img src={coverSrc(item.coverImageId)} alt="" />
               </div>
-              <strong style={{ display: "block", marginTop: "0.45rem" }}>{item.title}</strong>
-              <div className="meta">
-                {item.platform || item.subtitle || item.status}
-                {item.rating ? ` · ${item.rating}` : ""}
-                {item.earnedAwards != null && item.totalAwards != null
-                  ? ` · ${item.earnedAwards}/${item.totalAwards}`
-                  : ""}
-                {item.achievementPercent != null ? ` · ${item.achievementPercent}%` : ""}
-                {item.platinum ? " · Platinum" : ""}
-              </div>
+              <strong className="card-title">{item.title}</strong>
+              <div className="meta">{metaLine(item)}</div>
             </a>
           ))}
         </div>
