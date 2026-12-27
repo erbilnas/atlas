@@ -103,6 +103,28 @@ describe("admin extensions validation", () => {
     expect(response.status).toBe(400);
   });
 
+  it("returns 400 when tags is not a string", async () => {
+    const inserted = getDb()
+      .insert(schema.mediaItems)
+      .values({
+        slug: "game-tags-target",
+        mediaType: "game",
+        title: "Tags Target",
+        normalizedTitle: "tags target",
+        status: "backlog",
+        primarySource: "manual",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+      .returning({ id: schema.mediaItems.id })
+      .get();
+
+    const response = await saveExtension({
+      request: adminRequest(JSON.stringify({ mediaItemId: inserted.id, tags: ["nope"] })),
+    } as never);
+    expect(response.status).toBe(400);
+  });
+
   it("returns 400 for an unknown mediaItemId", async () => {
     const response = await saveExtension({
       request: adminRequest(JSON.stringify({ mediaItemId: 999999, customNotes: "nope" })),

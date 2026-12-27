@@ -32,6 +32,10 @@ export const POST: APIRoute = async ({ request }) => {
     return Response.json({ error: "Unknown mediaItemId" }, { status: 400 });
   }
 
+  if (body.tags !== undefined && typeof body.tags !== "string") {
+    return Response.json({ error: "tags must be a string" }, { status: 400 });
+  }
+
   const tags = (body.tags ?? "")
     .split(",")
     .map((tag) => tag.trim())

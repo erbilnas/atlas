@@ -39,6 +39,41 @@ function ipv4InRange(ip: string, base: string, bits: number): boolean {
   return (ipv4ToInt(ip) & mask) === (ipv4ToInt(base) & mask);
 }
 
+function hextetsToIpv4(high: number, low: number): string {
+  return `${(high >>> 8) & 0xff}.${high & 0xff}.${(low >>> 8) & 0xff}.${low & 0xff}`;
+}
+
+export function expandIpv6(ip: string): number[] | null {
+  const lower = ip.toLowerCase();
+  let head = lower;
+  let ipv4Tail: number[] | null = null;
+  const dotted = lower.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted?.[2] && isIP(dotted[2]) === 4) {
+    const value = ipv4ToInt(dotted[2]);
+    ipv4Tail = [(value >>> 16) & 0xffff, value & 0xffff];
+    head = lower.slice(0, lower.length - dotted[2].length - 1);
+  }
+
+  const halves = head.split("::");
+  if (halves.length > 2) return null;
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const parts = side.split(":").map((part) => Number.parseInt(part, 16));
+    return parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 0xffff) ? parts : null;
+  };
+  const left = parseSide(halves[0] ?? "");
+  const right = halves.length === 2 ? parseSide(halves[1] ?? "") : [];
+  if (!left || !right) return null;
+  const tail = ipv4Tail ?? [];
+  if (halves.length === 1) {
+    const all = [...left, ...tail];
+    return all.length === 8 ? all : null;
+  }
+  const missing = 8 - left.length - right.length - tail.length;
+  if (missing < 0) return null;
+  return [...left, ...Array.from({ length: missing }, () => 0), ...right, ...tail];
+}
+
 export function isPrivateIp(ip: string): boolean {
   const version = isIP(ip);
   if (version === 4) {
@@ -54,11 +89,29 @@ export function isPrivateIp(ip: string): boolean {
     );
   }
   if (version === 6) {
-    const normalized = ip.toLowerCase();
-    if (normalized === "::" || normalized === "::1") return true;
-    if (normalized.startsWith("fc") || normalized.startsWith("fd") || normalized.startsWith("fe80:")) return true;
-    const mapped = normalized.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped?.[1]) return isPrivateIp(mapped[1]);
+    const hextets = expandIpv6(ip);
+    if (!hextets) return true;
+    const first = hextets[0] ?? 0;
+    if (hextets.every((part, index) => (index === 7 ? part <= 1 : part === 0))) return true;
+    if ((first & 0xfe00) === 0xfc00) return true;
+    if ((first & 0xffc0) === 0xfe80) return true;
+    const mapped =
+      hextets[0] === 0 &&
+      hextets[1] === 0 &&
+      hextets[2] === 0 &&
+      hextets[3] === 0 &&
+      hextets[4] === 0 &&
+      hextets[5] === 0xffff;
+    const compatible =
+      hextets[0] === 0 &&
+      hextets[1] === 0 &&
+      hextets[2] === 0 &&
+      hextets[3] === 0 &&
+      hextets[4] === 0 &&
+      hextets[5] === 0;
+    const nat64 = hextets[0] === 0x64 && hextets[1] === 0xff9b && hextets.slice(2, 6).every((part) => part === 0);
+    if (mapped || compatible || nat64) return isPrivateIp(hextetsToIpv4(hextets[6] ?? 0, hextets[7] ?? 0));
+    if (first === 0x2002) return isPrivateIp(hextetsToIpv4(hextets[1] ?? 0, hextets[2] ?? 0));
     return false;
   }
   return true;
@@ -94,22 +147,44 @@ export async function isSafeRemoteImageUrl(input: string | URL): Promise<boolean
   }
 }
 
-async function readLimitedBody(response: Response): Promise<Buffer | null> {
+type LimitedResponse = {
+  headers: Headers;
+  body: ReadableStream<Uint8Array> | null;
+  arrayBuffer: () => Promise<ArrayBuffer>;
+};
+
+async function readLimitedBody(response: LimitedResponse): Promise<Buffer | null> {
   const declared = Number(response.headers.get("content-length") ?? "");
   if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) return null;
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > MAX_IMAGE_BYTES) return null;
-  return bytes;
+  if (!response.body) {
+    const bytes = Buffer.from(await response.arrayBuffer());
+    return bytes.length > MAX_IMAGE_BYTES ? null : bytes;
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_IMAGE_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks);
 }
 
-async function fetchNativeSafe(start: URL): Promise<Buffer | null> {
+async function fetchWithSafeRedirects(
+  start: URL,
+  request: (url: URL) => Promise<LimitedResponse & { status: number; ok: boolean }>,
+): Promise<Buffer | null> {
   let current = start;
   for (let hop = 0; hop < MAX_REDIRECTS; hop += 1) {
     if (!(await isSafeRemoteImageUrl(current))) return null;
-    const response = await fetch(current, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
+    const response = await request(current);
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
       if (!location) return null;
@@ -132,21 +207,19 @@ async function downloadBytes(sourceUrl: string): Promise<Buffer | null> {
   if (!(await isSafeRemoteImageUrl(parsed))) return null;
 
   try {
-    const native = await fetchNativeSafe(parsed);
+    const native = await fetchWithSafeRedirects(parsed, (url) =>
+      fetch(url, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      }),
+    );
     if (native) return native;
   } catch {
     // Fall through to the impersonated client for bot-protected hosts.
   }
 
   try {
-    if (!(await isSafeRemoteImageUrl(parsed))) return null;
-    const impersonated = await chromeFetch(parsed.toString());
-    if (!impersonated.ok) return null;
-    const finalUrl = "url" in impersonated && typeof impersonated.url === "string" ? impersonated.url : parsed.toString();
-    if (!(await isSafeRemoteImageUrl(finalUrl))) return null;
-    const bytes = Buffer.from(await impersonated.arrayBuffer());
-    if (bytes.length > MAX_IMAGE_BYTES) return null;
-    return bytes;
+    return await fetchWithSafeRedirects(parsed, (url) => chromeFetch(url.toString(), { redirect: "manual" }));
   } catch {
     return null;
   }

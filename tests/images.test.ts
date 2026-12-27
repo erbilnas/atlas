@@ -17,7 +17,15 @@ describe("image URL safety", () => {
     expect(await isSafeRemoteImageUrl("http://192.168.1.20/cover.jpg")).toBe(false);
     expect(await isSafeRemoteImageUrl("http://169.254.169.254/latest/meta-data")).toBe(false);
     expect(await isSafeRemoteImageUrl("http://[::1]/cover.jpg")).toBe(false);
+    expect(await isSafeRemoteImageUrl("http://[::ffff:127.0.0.1]/cover.jpg")).toBe(false);
+    expect(await isSafeRemoteImageUrl("http://[::ffff:7f00:1]/cover.jpg")).toBe(false);
+    expect(await isSafeRemoteImageUrl("http://[fe90::1]/cover.jpg")).toBe(false);
+    expect(await isSafeRemoteImageUrl("http://[::7f00:1]/cover.jpg")).toBe(false);
+    expect(await isSafeRemoteImageUrl("http://[64:ff9b::7f00:1]/cover.jpg")).toBe(false);
+    expect(await isSafeRemoteImageUrl("http://[2002:7f00:1::]/cover.jpg")).toBe(false);
+    expect(isPrivateIp("::ffff:7f00:1")).toBe(true);
     expect(isPrivateIp("8.8.8.8")).toBe(false);
+    expect(isPrivateIp("2001:4860:4860::8888")).toBe(false);
   });
 });
 

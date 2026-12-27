@@ -85,7 +85,7 @@ docker build -t atlas .
 docker run --rm -p 3000:3000 --env-file .env -v atlas-data:/app/data atlas
 ```
 
-The container binds `HOST=0.0.0.0` and `PORT=3000`, and stores data in `/app/data`.
+The container binds `HOST=0.0.0.0` and `PORT=3000`, runs as the `node` user, and stores data in `/app/data`. If a named volume or bind mount was created by an earlier root image, run `chown -R node:node` on that volume before starting the new container.
 
 ## Health
 
