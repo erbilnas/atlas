@@ -1,0 +1,18 @@
+---
+interface Props {
+  index: string;
+  title: string;
+  count: number;
+  lastSync: string | null;
+}
+
+const { index, title, count, lastSync } = Astro.props;
+const padded = String(count).padStart(2, "0");
+const stamp = lastSync ? lastSync.replace("T", " ").replace(/\.\d+Z$/, " UTC").replace(/Z$/, " UTC") : "never";
+---
+
+<header class="catalog-head">
+  <p class="kicker">{index} / {title}</p>
+  <h1 class="display">{title}</h1>
+  <p class="meta">{padded} titles · last sync {stamp}</p>
+</header>

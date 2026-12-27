@@ -42,6 +42,33 @@ export default function AdminPanel({ runs, items }: { runs: SyncRun[]; items: It
     if (response.ok) window.location.reload();
   }
 
+  async function uploadJson(form: HTMLFormElement) {
+    setBusy(true);
+    const file = new FormData(form).get("file");
+    if (!(file instanceof File)) {
+      setBusy(false);
+      setMessage(JSON.stringify({ error: "JSON file is required" }));
+      return;
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(await file.text());
+    } catch {
+      setBusy(false);
+      setMessage(JSON.stringify({ error: "Invalid JSON" }));
+      return;
+    }
+    const response = await fetch("/api/admin/import/exophase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const json = await response.json();
+    setBusy(false);
+    setMessage(JSON.stringify(json));
+    if (response.ok) window.location.reload();
+  }
+
   async function saveExtension(form: HTMLFormElement) {
     const data = new FormData(form);
     const response = await fetch("/api/admin/extensions", {
@@ -62,25 +89,42 @@ export default function AdminPanel({ runs, items }: { runs: SyncRun[]; items: It
     setMessage(JSON.stringify(json));
   }
 
+  const sources = ["all", "hltb", "exophase", "trakt", "bgg", "tiyatrolar"] as const;
+
   return (
-    <div style={{ display: "grid", gap: "2rem" }}>
+    <div className="admin-stack">
       <section>
-        <h2 className="display" style={{ fontSize: "2rem" }}>
-          Sync
-        </h2>
-        <div className="toolbar">
-          {["all", "hltb", "exophase", "trakt", "bgg", "tiyatrolar"].map((source) => (
-            <button key={source} className="btn-quiet" type="button" disabled={busy} onClick={() => sync(source)}>
-              {source}
-            </button>
-          ))}
+        <div className="section-head">
+          <h2>Sync sources</h2>
+        </div>
+        <div className="table-scroll">
+        <table className="ledger">
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sources.map((source) => (
+              <tr key={source}>
+                <td className="mono">{source}</td>
+                <td>
+                  <button className="btn-quiet" type="button" disabled={busy} onClick={() => sync(source)}>
+                    Sync {source}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         </div>
       </section>
 
       <section>
-        <h2 className="display" style={{ fontSize: "2rem" }}>
-          Goodreads CSV
-        </h2>
+        <div className="section-head">
+          <h2>Goodreads CSV</h2>
+        </div>
         <form
           className="admin-form toolbar"
           onSubmit={(event) => {
@@ -90,15 +134,33 @@ export default function AdminPanel({ runs, items }: { runs: SyncRun[]; items: It
         >
           <input type="file" name="file" accept=".csv,text/csv" required />
           <button className="btn" type="submit" disabled={busy}>
-            Import
+            Import CSV
           </button>
         </form>
       </section>
 
       <section>
-        <h2 className="display" style={{ fontSize: "2rem" }}>
-          Local notes
-        </h2>
+        <div className="section-head">
+          <h2>Exophase JSON</h2>
+        </div>
+        <form
+          className="admin-form toolbar"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void uploadJson(event.currentTarget);
+          }}
+        >
+          <input type="file" name="file" accept=".json,application/json" required />
+          <button className="btn" type="submit" disabled={busy}>
+            Import JSON
+          </button>
+        </form>
+      </section>
+
+      <section>
+        <div className="section-head">
+          <h2>Local notes</h2>
+        </div>
         <form
           className="admin-form"
           style={{ display: "grid", gap: "0.7rem", maxWidth: "36rem" }}
@@ -130,17 +192,37 @@ export default function AdminPanel({ runs, items }: { runs: SyncRun[]; items: It
       {message ? <pre className="meta">{message}</pre> : null}
 
       <section>
-        <h2 className="display" style={{ fontSize: "2rem" }}>
-          Recent runs
-        </h2>
-        <ul>
-          {runs.map((run) => (
-            <li key={run.id} className="meta">
-              {run.source} · {run.status} · {run.itemsUpserted}/{run.itemsProcessed}
-              {run.message ? ` · ${run.message}` : ""}
-            </li>
-          ))}
-        </ul>
+        <div className="section-head">
+          <h2>Recent runs</h2>
+        </div>
+        <div className="table-scroll">
+        <table className="ledger">
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th>Status</th>
+              <th>Saved</th>
+              <th>Finished</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map((run) => (
+              <tr key={run.id}>
+                <td className="mono">{run.source}</td>
+                <td>
+                  <span className={run.status === "success" ? "badge" : "badge badge-muted"}>{run.status}</span>
+                </td>
+                <td className="mono">
+                  {run.itemsUpserted}/{run.itemsProcessed}
+                </td>
+                <td className="mono">{run.finishedAt ?? "—"}</td>
+                <td className="meta">{run.message ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
       </section>
     </div>
   );

@@ -1,18 +1,18 @@
 ---
 import Base from "../layouts/Base.astro";
+import CatalogHeader from "../components/CatalogHeader.astro";
 import LibraryBrowser from "../components/LibraryBrowser";
-import { listLibrary } from "../lib/queries";
+import { latestSyncAt, listLibrary } from "../lib/queries";
 
 const items = listLibrary(["boardgame"]);
 ---
 
 <Base title="Board games" current="/boardgames">
-  <h1 class="display" style="font-size: 3.2rem; margin: 1.2rem 0 0.3rem;">Board games</h1>
-  <p class="meta">BoardGameGeek collection and logged plays.</p>
+  <CatalogHeader index="05" title="BOARD" count={items.length} lastSync={latestSyncAt(["bgg"])} />
   {
     items.length === 0 ? (
-      <div style="padding: 2.5rem 0 3rem; max-width: 36rem;">
-        <p class="display" style="font-size: 2rem; margin-bottom: 0.6rem;">Waiting on a BGG token</p>
+      <div class="empty-note">
+        <p class="display" style="font-size: 1.8rem; margin-bottom: 0.6rem;">Waiting on a BGG token</p>
         <p class="meta">
           BoardGameGeek XML API2 needs an approved application token. Set BGG_API_TOKEN, then sync from Admin.
           Until then this shelf stays empty on purpose.

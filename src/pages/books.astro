@@ -1,14 +1,14 @@
 ---
 import Base from "../layouts/Base.astro";
+import CatalogHeader from "../components/CatalogHeader.astro";
 import LibraryBrowser from "../components/LibraryBrowser";
-import { listLibrary } from "../lib/queries";
+import { latestSyncAt, listLibrary } from "../lib/queries";
 
 const items = listLibrary(["book"]);
 ---
 
 <Base title="Books" current="/books">
-  <h1 class="display" style="font-size: 3.2rem; margin: 1.2rem 0 0.3rem;">Books</h1>
-  <p class="meta">Goodreads shelves, ratings, and local notes.</p>
+  <CatalogHeader index="04" title="BOOKS" count={items.length} lastSync={latestSyncAt(["goodreads"])} />
   <LibraryBrowser
     client:load
     items={items}

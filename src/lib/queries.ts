@@ -88,6 +88,8 @@ export function getDashboard() {
   const counts = {
     game: items.filter((item) => item.mediaType === "game").length,
     book: items.filter((item) => item.mediaType === "book").length,
+    movie: items.filter((item) => item.mediaType === "movie").length,
+    show: items.filter((item) => item.mediaType === "show").length,
     screen: items.filter((item) => item.mediaType === "movie" || item.mediaType === "show").length,
     boardgame: items.filter((item) => item.mediaType === "boardgame").length,
     theater: items.filter((item) => item.mediaType === "theater").length,
@@ -103,6 +105,18 @@ export function getDashboard() {
   const completed = items.filter((item) => item.status === "completed").length;
   const syncs = db.select().from(schema.syncRuns).orderBy(desc(schema.syncRuns.id)).limit(8).all();
   return { counts, active, recent, hours, completed, total: items.length, syncs };
+}
+
+export function latestSyncAt(sources: string[]): string | null {
+  const db = getDb();
+  const run = db
+    .select()
+    .from(schema.syncRuns)
+    .where(inArray(schema.syncRuns.source, sources))
+    .orderBy(desc(schema.syncRuns.id))
+    .limit(1)
+    .get();
+  return run?.finishedAt ?? run?.startedAt ?? null;
 }
 
 export function getItemBySlug(slug: string) {

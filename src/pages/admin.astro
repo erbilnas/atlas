@@ -16,18 +16,35 @@ const runs = session ? latestSyncRuns() : [];
 ---
 
 <Base title="Admin" current="/admin">
-  <h1 class="display" style="font-size: 3.2rem; margin: 1.2rem 0 0.4rem;">Admin</h1>
+  <header class="catalog-head">
+    <p class="kicker">ADMIN / UTILITY</p>
+    <h1 class="display">Admin</h1>
+    <p class="meta">Sync, import, and local notes.</p>
+  </header>
   {
     session ? (
       <>
-        <p class="meta">Signed in as {session.login}. <a href="/api/auth/logout" style="text-decoration:underline;">Log out</a></p>
+        <p class="meta" style="margin: 1rem 0;">
+          Signed in as {session.login}.{" "}
+          <a href="/api/auth/logout" style="text-decoration:underline;">
+            Log out
+          </a>
+        </p>
         <AdminPanel client:load runs={runs} items={items} />
       </>
     ) : (
-      <p class="meta">
-        GitHub sign-in is required.
-        <a class="btn" href="/api/auth/login" style="display:inline-block; margin-left: 0.8rem;">Continue with GitHub</a>
-      </p>
+      <div class="login-sheet">
+        <p class="kicker">SESSION REQUIRED</p>
+        <p class="display" style="font-size: 1.8rem; margin: 0.5rem 0 0.8rem;">
+          GitHub sign-in
+        </p>
+        <p class="meta">Admin sync, CSV import, and JSON import stay behind the existing GitHub session.</p>
+        <p style="margin-top: 1rem;">
+          <a class="btn" href="/api/auth/login">
+            Continue with GitHub
+          </a>
+        </p>
+      </div>
     )
   }
 </Base>

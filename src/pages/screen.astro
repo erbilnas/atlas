@@ -1,14 +1,14 @@
 ---
 import Base from "../layouts/Base.astro";
+import CatalogHeader from "../components/CatalogHeader.astro";
 import LibraryBrowser from "../components/LibraryBrowser";
-import { listLibrary } from "../lib/queries";
+import { latestSyncAt, listLibrary } from "../lib/queries";
 
 const items = listLibrary(["movie", "show"]);
 ---
 
 <Base title="Screen" current="/screen">
-  <h1 class="display" style="font-size: 3.2rem; margin: 1.2rem 0 0.3rem;">Movies and TV</h1>
-  <p class="meta">Trakt watched history and watchlist, with TMDB posters cached locally.</p>
+  <CatalogHeader index="03" title="SCREEN" count={items.length} lastSync={latestSyncAt(["trakt"])} />
   <LibraryBrowser
     client:load
     items={items}
