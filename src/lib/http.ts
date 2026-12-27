@@ -2,6 +2,8 @@ import { Impit, type ImpitResponse } from "impit";
 
 let chromeClient: Impit | null = null;
 
+const RETRYABLE_STATUSES = new Set([403, 429, 503]);
+
 export function getChromeClient(): Impit {
   if (!chromeClient) {
     chromeClient = new Impit({ browser: "chrome", timeout: 15000 });
@@ -20,6 +22,31 @@ export async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+type RetryableResponse = {
+  ok: boolean;
+  status: number;
+  headers: { get(name: string): string | null };
+};
+
+export async function retryOnBlocked<T extends RetryableResponse>(
+  run: () => Promise<T>,
+  attempts = 4,
+): Promise<T> {
+  let delay = 500;
+  let last: T | undefined;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    last = await run();
+    if (last.ok || !RETRYABLE_STATUSES.has(last.status) || attempt === attempts - 1) {
+      return last;
+    }
+    const retryAfter = Number(last.headers.get("retry-after") ?? "");
+    const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : delay;
+    await sleep(waitMs);
+    delay *= 2;
+  }
+  return last as T;
+}
+
 export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   if (!response.ok) {
@@ -36,14 +63,15 @@ export async function fetchText(url: string, init?: RequestInit): Promise<string
   return response.text();
 }
 
-export async function fetchHtml(url: string): Promise<string> {
+export async function fetchHtml(url: string, referer?: string): Promise<string> {
   const headers = {
     Accept: "text/html,application/xhtml+xml",
     "Accept-Language": "en-US,en;q=0.9,tr;q=0.8",
+    Referer: referer ?? `${new URL(url).origin}/`,
   };
-  const native = await fetch(url, { headers });
-  if (native.ok) return native.text();
-  const impersonated = await chromeFetch(url, { headers });
+  // Use Chrome impersonation first. Native Node fetch is what Cloudflare/WAF
+  // fingerprints on hosts such as tiyatrolar.com.tr.
+  const impersonated = await retryOnBlocked(() => chromeFetch(url, { headers }));
   if (!impersonated.ok) {
     throw new Error(`HTML fetch failed (${impersonated.status}) for ${url}`);
   }

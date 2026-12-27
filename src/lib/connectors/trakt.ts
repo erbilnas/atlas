@@ -1,5 +1,7 @@
+import { and, eq } from "drizzle-orm";
+import { getDb, schema } from "../../db";
 import { config } from "../config";
-import { fetchJson } from "../http";
+import { fetchJson, sleep } from "../http";
 import { clampRating, parseDate, yearFromDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
 import type { MediaStatus, MediaType } from "../../db/schema";
@@ -37,6 +39,10 @@ export type ParsedTraktItem = {
   raw: unknown;
 };
 
+const TRAKT_PAGE_LIMIT = 100;
+const TRAKT_PAGE_DELAY_MS = 150;
+const TRAKT_MAX_RETRIES = 5;
+
 function traktHeaders(): HeadersInit {
   return {
     "Content-Type": "application/json",
@@ -45,8 +51,57 @@ function traktHeaders(): HeadersInit {
   };
 }
 
-async function traktGet<T>(path: string): Promise<T> {
-  return fetchJson<T>(`https://api.trakt.tv${path}`, { headers: traktHeaders() });
+function traktPageUrl(path: string, page: number, limit: number): string {
+  const url = new URL(path, "https://api.trakt.tv");
+  url.searchParams.set("page", String(page));
+  url.searchParams.set("limit", String(limit));
+  return url.toString();
+}
+
+async function traktFetch(url: string): Promise<Response> {
+  for (let attempt = 0; attempt < TRAKT_MAX_RETRIES; attempt += 1) {
+    const response = await fetch(url, { headers: traktHeaders() });
+    if (response.status !== 429) {
+      if (!response.ok) {
+        throw new Error(`Request failed (${response.status}) for ${url}`);
+      }
+      return response;
+    }
+    if (attempt === TRAKT_MAX_RETRIES - 1) {
+      throw new Error(`Request failed (429) for ${url}`);
+    }
+    const retryAfter = Number(response.headers.get("retry-after") ?? "");
+    const waitMs =
+      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 500 * 2 ** attempt;
+    await sleep(waitMs);
+  }
+  throw new Error(`Request failed (429) for ${url}`);
+}
+
+export async function traktGetAllPages<T>(path: string): Promise<T[]> {
+  const items: T[] = [];
+  let page = 1;
+  let pageCount = 1;
+
+  while (page <= pageCount) {
+    const response = await traktFetch(traktPageUrl(path, page, TRAKT_PAGE_LIMIT));
+    const rows = (await response.json()) as T[];
+    if (!Array.isArray(rows) || rows.length === 0) break;
+    items.push(...rows);
+
+    const headerCount = Number(response.headers.get("x-pagination-page-count") ?? "");
+    if (Number.isFinite(headerCount) && headerCount > 0) {
+      pageCount = headerCount;
+    } else {
+      pageCount = rows.length < TRAKT_PAGE_LIMIT ? page : page + 1;
+    }
+
+    if (page >= pageCount) break;
+    page += 1;
+    await sleep(TRAKT_PAGE_DELAY_MS);
+  }
+
+  return items;
 }
 
 async function tmdbPoster(mediaType: MediaType, tmdbId: number | null): Promise<string | null> {
@@ -61,6 +116,21 @@ async function tmdbPoster(mediaType: MediaType, tmdbId: number | null): Promise<
   } catch {
     return null;
   }
+}
+
+function hasReadyCachedCover(externalId: string): boolean {
+  const db = getDb();
+  const source = db
+    .select()
+    .from(schema.sourceRecords)
+    .where(and(eq(schema.sourceRecords.source, "trakt"), eq(schema.sourceRecords.externalId, externalId)))
+    .get();
+  if (!source) return false;
+  const item = db.select().from(schema.mediaItems).where(eq(schema.mediaItems.id, source.mediaItemId)).get();
+  if (!item?.coverImageId) return false;
+  const image = db.select().from(schema.cachedImages).where(eq(schema.cachedImages.id, item.coverImageId)).get();
+  // Successful cache rows are stored as "ready" after the WebP variants are written.
+  return image?.status === "ready";
 }
 
 export function parseWatchedMovies(rows: WatchedMovie[]): ParsedTraktItem[] {
@@ -179,12 +249,12 @@ export async function syncTrakt(): Promise<{ processed: number; upserted: number
 
   const username = encodeURIComponent(config.traktUsername());
   const [watchedMovies, watchedShows, ratedMovies, ratedShows, watchMovies, watchShows] = await Promise.all([
-    traktGet<WatchedMovie[]>(`/users/${username}/watched/movies`),
-    traktGet<WatchedShow[]>(`/users/${username}/watched/shows`),
-    traktGet<RatedItem[]>(`/users/${username}/ratings/movies`),
-    traktGet<RatedItem[]>(`/users/${username}/ratings/shows`),
-    traktGet<WatchlistItem[]>(`/users/${username}/watchlist/movies`),
-    traktGet<WatchlistItem[]>(`/users/${username}/watchlist/shows`),
+    traktGetAllPages<WatchedMovie>(`/users/${username}/watched/movies`),
+    traktGetAllPages<WatchedShow>(`/users/${username}/watched/shows`),
+    traktGetAllPages<RatedItem>(`/users/${username}/ratings/movies`),
+    traktGetAllPages<RatedItem>(`/users/${username}/ratings/shows`),
+    traktGetAllPages<WatchlistItem>(`/users/${username}/watchlist/movies`),
+    traktGetAllPages<WatchlistItem>(`/users/${username}/watchlist/shows`),
   ]);
 
   const items = mergeWatchlist(
@@ -197,7 +267,7 @@ export async function syncTrakt(): Promise<{ processed: number; upserted: number
 
   let upserted = 0;
   for (const item of items) {
-    const poster = await tmdbPoster(item.mediaType, item.tmdbId);
+    const poster = hasReadyCachedCover(item.externalId) ? null : await tmdbPoster(item.mediaType, item.tmdbId);
     await upsertMediaFromSource({
       mediaType: item.mediaType,
       title: item.title,

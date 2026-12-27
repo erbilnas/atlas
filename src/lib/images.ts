@@ -13,7 +13,13 @@ import { nowIso } from "./normalize";
 const WIDTHS = [200, 400, 800] as const;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15000;
-const MAX_REDIRECTS = 5;
+const MAX_REDIRECTS = 3;
+
+class OversizedDownloadError extends Error {
+  constructor() {
+    super("Image exceeds the 10 MB download limit");
+  }
+}
 
 export function imageFilePath(id: number, width: number): string {
   return path.join(getImagesDir(), `${id}-${width}.webp`);
@@ -155,10 +161,13 @@ type LimitedResponse = {
 
 async function readLimitedBody(response: LimitedResponse): Promise<Buffer | null> {
   const declared = Number(response.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) return null;
+  if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
+    throw new OversizedDownloadError();
+  }
   if (!response.body) {
     const bytes = Buffer.from(await response.arrayBuffer());
-    return bytes.length > MAX_IMAGE_BYTES ? null : bytes;
+    if (bytes.length > MAX_IMAGE_BYTES) throw new OversizedDownloadError();
+    return bytes;
   }
 
   const reader = response.body.getReader();
@@ -170,7 +179,7 @@ async function readLimitedBody(response: LimitedResponse): Promise<Buffer | null
     total += value.byteLength;
     if (total > MAX_IMAGE_BYTES) {
       await reader.cancel();
-      return null;
+      throw new OversizedDownloadError();
     }
     chunks.push(Buffer.from(value));
   }
@@ -182,10 +191,11 @@ async function fetchWithSafeRedirects(
   request: (url: URL) => Promise<LimitedResponse & { status: number; ok: boolean }>,
 ): Promise<Buffer | null> {
   let current = start;
-  for (let hop = 0; hop < MAX_REDIRECTS; hop += 1) {
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (!(await isSafeRemoteImageUrl(current))) return null;
     const response = await request(current);
     if (response.status >= 300 && response.status < 400) {
+      if (hop === MAX_REDIRECTS) return null;
       const location = response.headers.get("location");
       if (!location) return null;
       current = new URL(location, current);
@@ -214,7 +224,8 @@ async function downloadBytes(sourceUrl: string): Promise<Buffer | null> {
       }),
     );
     if (native) return native;
-  } catch {
+  } catch (error) {
+    if (error instanceof OversizedDownloadError) return null;
     // Fall through to the impersonated client for bot-protected hosts.
   }
 

@@ -9,9 +9,9 @@ Atlas is a personal media hub for `atlas.erbilnas.com`. It aggregates games, boo
 | Games | HowLongToBeat | Library lists, playtime, ratings, covers |
 | Achievements | Exophase | Linked onto games by normalized title |
 | Books | Goodreads CSV | CLI import or admin upload |
-| Movies and TV | Trakt.tv + TMDB | Skipped when `TRAKT_CLIENT_ID` is missing |
+| Movies and TV | Trakt.tv + TMDB | Full library sync paginates at 100 items per page. Skipped when `TRAKT_CLIENT_ID` is missing |
 | Board games | BoardGameGeek XML API2 | Skipped when `BGG_API_TOKEN` is missing |
-| Theater | tiyatrolar.com.tr | Public watched and watchlist pages |
+| Theater | tiyatrolar.com.tr | Public watched and watchlist pages. Admin HTML import is available if the live fetch is blocked |
 
 Local notes, tags, extra playtime, custom dates, and favorites live in `user_extensions`. Sync jobs never overwrite or delete those rows.
 
@@ -40,6 +40,15 @@ npm run import:goodreads -- ./goodreads_export.csv
 ```
 
 You can also upload the same CSV from `/admin` after GitHub sign-in.
+
+### Admin import fallbacks
+
+If a datacenter IP is blocked by Cloudflare or a WAF, an authenticated admin can push source payloads directly:
+
+- `POST /api/admin/import/exophase` with `{ "games": [...] }` or a raw Exophase games array
+- `POST /api/admin/import/tiyatrolar` with `{ "watchedHtml": "...", "watchlistHtml": "..." }`
+
+Both routes require the same admin session and origin check as the Goodreads upload.
 
 ## Scripts
 

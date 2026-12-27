@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "../../db";
 import { config } from "../config";
-import { chromeFetch, sleep } from "../http";
+import { chromeFetch, retryOnBlocked, sleep } from "../http";
 import { linkAchievementsToGames } from "../matching";
 import { normalizeTitle, nowIso } from "../normalize";
 
@@ -49,10 +49,20 @@ function asInt(value: number | null | undefined): number {
   return Number.isFinite(value) ? Number(value) : 0;
 }
 
+export function isExophasePayload(payload: unknown): boolean {
+  if (Array.isArray(payload)) return true;
+  return Boolean(payload && typeof payload === "object" && Array.isArray((payload as { games?: unknown }).games));
+}
+
+function gamesFromPayload(payload: unknown): ExophaseGame[] {
+  if (Array.isArray(payload)) return payload as ExophaseGame[];
+  return (payload as { games?: ExophaseGame[] })?.games ?? [];
+}
+
 export function parseExophasePayload(payload: unknown): ParsedExophaseGame[] {
-  const games = (payload as { games?: ExophaseGame[] })?.games ?? [];
+  const games = gamesFromPayload(payload);
   return games
-    .filter((game) => game.master_id && game.meta?.title)
+    .filter((game) => Boolean(game?.master_id && game.meta?.title))
     .map((game) => {
       const hours = game.playtimeUnits?.hours ?? 0;
       const minutes = game.playtimeUnits?.minutes ?? 0;
@@ -88,17 +98,75 @@ async function fetchExophasePage(playerId: string, page: number): Promise<unknow
     "Accept-Language": "en-US,en;q=0.9",
     Referer: "https://www.exophase.com/",
   };
-  const impersonated = await chromeFetch(url, { headers });
+  const impersonated = await retryOnBlocked(() => chromeFetch(url, { headers }));
   if (impersonated.ok) return impersonated.json();
-  const fallback = await fetch(url, { headers });
+  const fallback = await retryOnBlocked(() => fetch(url, { headers }));
   if (!fallback.ok) {
     throw new Error(`Exophase page ${page} failed with ${fallback.status}`);
   }
   return fallback.json();
 }
 
-export async function syncExophase(): Promise<{ processed: number; upserted: number }> {
+export function upsertExophaseGames(games: ParsedExophaseGame[]): { processed: number; upserted: number } {
   const db = getDb();
+  let processed = 0;
+  let upserted = 0;
+
+  for (const game of games) {
+    processed += 1;
+    const existing = db
+      .select()
+      .from(schema.achievementSummaries)
+      .where(eq(schema.achievementSummaries.exophaseMasterId, game.masterId))
+      .get();
+    const values = {
+      title: game.title,
+      normalizedTitle: game.normalizedTitle,
+      platform: game.platform,
+      environmentSlug: game.environmentSlug,
+      earnedAwards: game.earnedAwards,
+      totalAwards: game.totalAwards,
+      percent: game.percent,
+      earnedBronze: game.earnedBronze,
+      earnedSilver: game.earnedSilver,
+      earnedGold: game.earnedGold,
+      earnedPlatinum: game.earnedPlatinum,
+      playtimeMinutes: game.playtimeMinutes,
+      lastPlayedAt: game.lastPlayedAt,
+      awardsUrl: game.awardsUrl,
+      rawJson: JSON.stringify(game.raw),
+      syncedAt: nowIso(),
+    };
+    if (existing) {
+      db.update(schema.achievementSummaries)
+        .set(values)
+        .where(eq(schema.achievementSummaries.id, existing.id))
+        .run();
+    } else {
+      db.insert(schema.achievementSummaries)
+        .values({
+          exophaseMasterId: game.masterId,
+          mediaItemId: null,
+          ...values,
+        })
+        .run();
+    }
+    upserted += 1;
+  }
+
+  return { processed, upserted };
+}
+
+export async function importExophasePayload(
+  payload: unknown,
+): Promise<{ processed: number; upserted: number; linked: number }> {
+  const games = parseExophasePayload(payload);
+  const result = upsertExophaseGames(games);
+  const linked = linkAchievementsToGames();
+  return { ...result, linked };
+}
+
+export async function syncExophase(): Promise<{ processed: number; upserted: number }> {
   const playerId = config.exophasePlayerId();
   let page = 1;
   let processed = 0;
@@ -108,49 +176,9 @@ export async function syncExophase(): Promise<{ processed: number; upserted: num
     const payload = await fetchExophasePage(playerId, page);
     const games = parseExophasePayload(payload);
     if (games.length === 0) break;
-
-    for (const game of games) {
-      processed += 1;
-      const existing = db
-        .select()
-        .from(schema.achievementSummaries)
-        .where(eq(schema.achievementSummaries.exophaseMasterId, game.masterId))
-        .get();
-      const values = {
-        title: game.title,
-        normalizedTitle: game.normalizedTitle,
-        platform: game.platform,
-        environmentSlug: game.environmentSlug,
-        earnedAwards: game.earnedAwards,
-        totalAwards: game.totalAwards,
-        percent: game.percent,
-        earnedBronze: game.earnedBronze,
-        earnedSilver: game.earnedSilver,
-        earnedGold: game.earnedGold,
-        earnedPlatinum: game.earnedPlatinum,
-        playtimeMinutes: game.playtimeMinutes,
-        lastPlayedAt: game.lastPlayedAt,
-        awardsUrl: game.awardsUrl,
-        rawJson: JSON.stringify(game.raw),
-        syncedAt: nowIso(),
-      };
-      if (existing) {
-        db.update(schema.achievementSummaries)
-          .set(values)
-          .where(eq(schema.achievementSummaries.id, existing.id))
-          .run();
-      } else {
-        db.insert(schema.achievementSummaries)
-          .values({
-            exophaseMasterId: game.masterId,
-            mediaItemId: null,
-            ...values,
-          })
-          .run();
-      }
-      upserted += 1;
-    }
-
+    const result = upsertExophaseGames(games);
+    processed += result.processed;
+    upserted += result.upserted;
     page += 1;
     await sleep(350);
   }
