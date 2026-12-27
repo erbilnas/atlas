@@ -61,36 +61,53 @@ export function parseTiyatrolarHtml(html: string, status: MediaStatus): ParsedPl
   return plays;
 }
 
-export async function syncTiyatrolar(): Promise<{ processed: number; upserted: number }> {
-  const username = config.tiyatrolarUsername();
-  const pages: Array<{ url: string; status: MediaStatus }> = [
-    { url: `https://tiyatrolar.com.tr/u/${username}/izledikleri`, status: "completed" },
-    { url: `https://tiyatrolar.com.tr/u/${username}/izleme-listesi`, status: "watchlist" },
-  ];
+async function upsertPlay(play: ParsedPlay): Promise<void> {
+  await upsertMediaFromSource({
+    mediaType: "theater",
+    title: play.title,
+    status: play.status,
+    rating: play.rating,
+    completedAt: play.status === "completed" ? null : null,
+    primarySource: "tiyatrolar",
+    source: "tiyatrolar",
+    externalId: `${play.status}:${play.externalId}`,
+    externalUrl: play.url,
+    ratingRaw: play.ratingRaw,
+    rawJson: play,
+    coverUrl: play.posterUrl,
+  });
+}
+
+export async function importTiyatrolarHtml(input: {
+  watchedHtml?: string;
+  watchlistHtml?: string;
+}): Promise<{ processed: number; upserted: number }> {
+  const pages: Array<{ html: string; status: MediaStatus }> = [];
+  if (input.watchedHtml?.trim()) pages.push({ html: input.watchedHtml, status: "completed" });
+  if (input.watchlistHtml?.trim()) pages.push({ html: input.watchlistHtml, status: "watchlist" });
 
   let processed = 0;
   let upserted = 0;
   for (const page of pages) {
-    const html = await fetchHtml(page.url);
-    const plays = parseTiyatrolarHtml(html, page.status);
+    const plays = parseTiyatrolarHtml(page.html, page.status);
     for (const play of plays) {
       processed += 1;
-      await upsertMediaFromSource({
-        mediaType: "theater",
-        title: play.title,
-        status: play.status,
-        rating: play.rating,
-        completedAt: play.status === "completed" ? null : null,
-        primarySource: "tiyatrolar",
-        source: "tiyatrolar",
-        externalId: `${play.status}:${play.externalId}`,
-        externalUrl: play.url,
-        ratingRaw: play.ratingRaw,
-        rawJson: play,
-        coverUrl: play.posterUrl,
-      });
+      await upsertPlay(play);
       upserted += 1;
     }
   }
   return { processed, upserted };
+}
+
+export async function syncTiyatrolar(): Promise<{ processed: number; upserted: number }> {
+  const username = config.tiyatrolarUsername();
+  const watchedHtml = await fetchHtml(
+    `https://tiyatrolar.com.tr/u/${username}/izledikleri`,
+    "https://tiyatrolar.com.tr/",
+  );
+  const watchlistHtml = await fetchHtml(
+    `https://tiyatrolar.com.tr/u/${username}/izleme-listesi`,
+    "https://tiyatrolar.com.tr/",
+  );
+  return importTiyatrolarHtml({ watchedHtml, watchlistHtml });
 }

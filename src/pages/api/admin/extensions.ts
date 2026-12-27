@@ -4,6 +4,18 @@ import { getDb, schema } from "../../../db";
 import { requireAdmin } from "../../../lib/auth";
 import { saveUserExtension } from "../../../lib/store";
 
+function normalizeTags(tags: unknown): string[] | null {
+  if (tags === undefined || tags === null) return [];
+  const values =
+    typeof tags === "string"
+      ? tags.split(",")
+      : Array.isArray(tags) && tags.every((tag) => typeof tag === "string")
+        ? tags
+        : null;
+  if (!values) return null;
+  return [...new Set(values.map((tag) => tag.trim()).filter(Boolean))];
+}
+
 export const POST: APIRoute = async ({ request }) => {
   const denied = requireAdmin(request, true);
   if (denied) return denied;
@@ -11,7 +23,7 @@ export const POST: APIRoute = async ({ request }) => {
   let body: {
     mediaItemId?: number;
     customNotes?: string;
-    tags?: string;
+    tags?: unknown;
     extraPlaytimeMinutes?: number | null;
     customWatchedDate?: string | null;
     isFavorite?: boolean;
@@ -32,14 +44,10 @@ export const POST: APIRoute = async ({ request }) => {
     return Response.json({ error: "Unknown mediaItemId" }, { status: 400 });
   }
 
-  if (body.tags !== undefined && typeof body.tags !== "string") {
-    return Response.json({ error: "tags must be a string" }, { status: 400 });
+  const tags = normalizeTags(body.tags);
+  if (tags === null) {
+    return Response.json({ error: "tags must be a string or string array" }, { status: 400 });
   }
-
-  const tags = (body.tags ?? "")
-    .split(",")
-    .map((tag) => tag.trim())
-    .filter(Boolean);
 
   saveUserExtension(mediaItemId, {
     customNotes: body.customNotes ?? null,

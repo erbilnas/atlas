@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { POST as saveExtension } from "../src/pages/api/admin/extensions";
 import {
@@ -103,7 +104,7 @@ describe("admin extensions validation", () => {
     expect(response.status).toBe(400);
   });
 
-  it("returns 400 when tags is not a string", async () => {
+  it("accepts tags as a string array", async () => {
     const inserted = getDb()
       .insert(schema.mediaItems)
       .values({
@@ -120,9 +121,40 @@ describe("admin extensions validation", () => {
       .get();
 
     const response = await saveExtension({
-      request: adminRequest(JSON.stringify({ mediaItemId: inserted.id, tags: ["nope"] })),
+      request: adminRequest(JSON.stringify({ mediaItemId: inserted.id, tags: [" noir ", "noir", "slow"] })),
     } as never);
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(200);
+
+    const extension = getDb()
+      .select()
+      .from(schema.userExtensions)
+      .where(eq(schema.userExtensions.mediaItemId, inserted.id))
+      .get();
+    expect(extension?.tagsJson).toBe(JSON.stringify(["noir", "slow"]));
+  });
+
+  it("returns 400 for invalid tag types", async () => {
+    const inserted = getDb()
+      .insert(schema.mediaItems)
+      .values({
+        slug: "game-tags-invalid",
+        mediaType: "game",
+        title: "Tags Invalid",
+        normalizedTitle: "tags invalid",
+        status: "backlog",
+        primarySource: "manual",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+      .returning({ id: schema.mediaItems.id })
+      .get();
+
+    for (const tags of [12, true, { a: 1 }, ["ok", 2]]) {
+      const response = await saveExtension({
+        request: adminRequest(JSON.stringify({ mediaItemId: inserted.id, tags })),
+      } as never);
+      expect(response.status).toBe(400);
+    }
   });
 
   it("returns 400 for an unknown mediaItemId", async () => {

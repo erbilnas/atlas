@@ -55,8 +55,29 @@ export async function runSync(source: SyncSource, goodreadsCsv?: string): Promis
   upserted: number;
   message: string | null;
 }> {
+  return runRecordedJob(source, () => runSource(source, goodreadsCsv));
+}
+
+export async function runAllSyncs(): Promise<Array<Awaited<ReturnType<typeof runSync>>>> {
+  const results = [];
+  for (const source of syncSources) {
+    if (source === "goodreads") continue;
+    results.push(await runSync(source));
+  }
+  return results;
+}
+
+export async function runRecordedJob(
+  source: SyncSource,
+  work: () => Promise<SyncResult>,
+): Promise<{
+  id: number;
+  status: SyncStatus;
+  processed: number;
+  upserted: number;
+  message: string | null;
+}> {
   const db = getDb();
-  const startedAt = nowIso();
   const inserted = db
     .insert(schema.syncRuns)
     .values({
@@ -64,13 +85,13 @@ export async function runSync(source: SyncSource, goodreadsCsv?: string): Promis
       status: "running",
       itemsProcessed: 0,
       itemsUpserted: 0,
-      startedAt,
+      startedAt: nowIso(),
     })
     .returning({ id: schema.syncRuns.id })
     .get();
 
   try {
-    const result = await runSource(source, goodreadsCsv);
+    const result = await work();
     const status: SyncStatus = result.skipped ? "skipped" : "success";
     const message = result.message ?? null;
     db.update(schema.syncRuns)
@@ -96,15 +117,6 @@ export async function runSync(source: SyncSource, goodreadsCsv?: string): Promis
       .run();
     return { id: inserted.id, status: "failed", processed: 0, upserted: 0, message };
   }
-}
-
-export async function runAllSyncs(): Promise<Array<Awaited<ReturnType<typeof runSync>>>> {
-  const results = [];
-  for (const source of syncSources) {
-    if (source === "goodreads") continue;
-    results.push(await runSync(source));
-  }
-  return results;
 }
 
 export function latestSyncRuns() {
