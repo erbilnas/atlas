@@ -8,7 +8,7 @@ const items = listLibrary(["movie", "show"]);
 ---
 
 <Base title="Screen" current="/screen">
-  <CatalogHeader index="03" title="SCREEN" count={items.length} lastSync={latestSyncAt(["trakt"])} />
+  <CatalogHeader index="02" title="SCREEN" count={items.length} lastSync={latestSyncAt(["trakt"])} />
   <LibraryBrowser
     client:load
     items={items}

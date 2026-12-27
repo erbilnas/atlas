@@ -14,16 +14,16 @@ const tags = extension?.tagsJson ? (JSON.parse(extension.tagsJson) as string[]) 
 function collectionFor(mediaType: MediaType) {
   switch (mediaType) {
     case "game":
-      return { href: "/games", label: "02 / GAMES" };
+      return { href: "/games", label: "01 / GAMES" };
     case "movie":
     case "show":
-      return { href: "/screen", label: "03 / SCREEN" };
+      return { href: "/screen", label: "02 / SCREEN" };
     case "book":
-      return { href: "/books", label: "04 / BOOKS" };
+      return { href: "/books", label: "03 / BOOKS" };
     case "boardgame":
-      return { href: "/boardgames", label: "05 / BOARD" };
+      return { href: "/boardgames", label: "04 / BOARD" };
     case "theater":
-      return { href: "/theater", label: "06 / THEATER" };
+      return { href: "/theater", label: "05 / THEATER" };
     default: {
       const exhaustive: never = mediaType;
       return exhaustive;

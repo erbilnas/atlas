@@ -9,6 +9,7 @@
   --rule: #111110;
   --hairline: #d3cec2;
   --accent: #d9381e;
+  --accent-text: #b82a14;
   --font-sans: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
   --gutter: 1.25rem;
@@ -26,6 +27,7 @@
   --color-rule: #111110;
   --color-hairline: #d3cec2;
   --color-accent: #d9381e;
+  --color-accent-text: #b82a14;
 }
 
 *,
@@ -346,9 +348,9 @@ textarea {
   margin-bottom: 1.25rem;
 }
 
-.toolbar input,
+.toolbar input:not([type="checkbox"]):not([type="radio"]),
 .toolbar select,
-.admin-form input,
+.admin-form input:not([type="checkbox"]):not([type="radio"]),
 .admin-form textarea,
 .admin-form select {
   background: var(--paper-raised);
@@ -359,8 +361,8 @@ textarea {
   max-width: 100%;
 }
 
-.admin-form input[type="checkbox"] {
-  min-width: 0;
+.admin-form input[type="checkbox"],
+.admin-form input[type="radio"] {
   width: 1rem;
   height: 1rem;
   padding: 0;
@@ -448,7 +450,7 @@ textarea {
 
 .badge-accent {
   border-color: var(--accent);
-  color: var(--ink);
+  color: var(--accent-text);
 }
 
 .ledger {
@@ -479,7 +481,7 @@ textarea {
 }
 
 .ledger a:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .index-table td.mono,
@@ -540,7 +542,7 @@ textarea {
 }
 
 .crumb:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .admin-stack {
@@ -632,7 +634,7 @@ textarea {
   }
 
   .nav-drawer-panel a[aria-current="page"] {
-    color: var(--ink);
+    color: var(--accent-text);
     box-shadow: inset 3px 0 0 var(--accent);
   }
 
