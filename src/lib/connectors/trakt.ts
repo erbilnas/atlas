@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../../db";
 import { config } from "../config";
 import { fetchJson, retryWaitMs, sleep } from "../http";
-import { getValidTraktAccessToken } from "../oauth-tokens";
+import { forceRefreshTraktAccessToken, getValidTraktAccessToken } from "../oauth-tokens";
 import { clampRating, parseDate, yearFromDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
 import type { MediaStatus, MediaType } from "../../db/schema";
@@ -257,32 +257,55 @@ export async function syncTrakt(): Promise<{ processed: number; upserted: number
   }
 
   const username = encodeURIComponent(config.traktUsername());
-  const accessToken = await getValidTraktAccessToken();
-  const paths = accessToken
-    ? {
-        watchedMovies: "/sync/watched/movies",
-        watchedShows: "/sync/watched/shows",
-        ratedMovies: "/sync/ratings/movies",
-        ratedShows: "/sync/ratings/shows",
-        watchMovies: "/sync/watchlist/movies",
-        watchShows: "/sync/watchlist/shows",
-      }
-    : {
-        watchedMovies: `/users/${username}/watched/movies`,
-        watchedShows: `/users/${username}/watched/shows`,
-        ratedMovies: `/users/${username}/ratings/movies`,
-        ratedShows: `/users/${username}/ratings/shows`,
-        watchMovies: `/users/${username}/watchlist/movies`,
-        watchShows: `/users/${username}/watchlist/shows`,
-      };
-  const [watchedMovies, watchedShows, ratedMovies, ratedShows, watchMovies, watchShows] = await Promise.all([
-    traktGetAllPages<WatchedMovie>(paths.watchedMovies, accessToken),
-    traktGetAllPages<WatchedShow>(paths.watchedShows, accessToken),
-    traktGetAllPages<RatedItem>(paths.ratedMovies, accessToken),
-    traktGetAllPages<RatedItem>(paths.ratedShows, accessToken),
-    traktGetAllPages<WatchlistItem>(paths.watchMovies, accessToken),
-    traktGetAllPages<WatchlistItem>(paths.watchShows, accessToken),
-  ]);
+  const fetchLibrary = async (accessToken: string | null) => {
+    const paths = accessToken
+      ? {
+          watchedMovies: "/sync/watched/movies",
+          watchedShows: "/sync/watched/shows",
+          ratedMovies: "/sync/ratings/movies",
+          ratedShows: "/sync/ratings/shows",
+          watchMovies: "/sync/watchlist/movies",
+          watchShows: "/sync/watchlist/shows",
+        }
+      : {
+          watchedMovies: `/users/${username}/watched/movies`,
+          watchedShows: `/users/${username}/watched/shows`,
+          ratedMovies: `/users/${username}/ratings/movies`,
+          ratedShows: `/users/${username}/ratings/shows`,
+          watchMovies: `/users/${username}/watchlist/movies`,
+          watchShows: `/users/${username}/watchlist/shows`,
+        };
+    return Promise.all([
+      traktGetAllPages<WatchedMovie>(paths.watchedMovies, accessToken),
+      traktGetAllPages<WatchedShow>(paths.watchedShows, accessToken),
+      traktGetAllPages<RatedItem>(paths.ratedMovies, accessToken),
+      traktGetAllPages<RatedItem>(paths.ratedShows, accessToken),
+      traktGetAllPages<WatchlistItem>(paths.watchMovies, accessToken),
+      traktGetAllPages<WatchlistItem>(paths.watchShows, accessToken),
+    ]);
+  };
+
+  let accessToken = await getValidTraktAccessToken();
+  let watchedMovies: WatchedMovie[];
+  let watchedShows: WatchedShow[];
+  let ratedMovies: RatedItem[];
+  let ratedShows: RatedItem[];
+  let watchMovies: WatchlistItem[];
+  let watchShows: WatchlistItem[];
+  try {
+    [watchedMovies, watchedShows, ratedMovies, ratedShows, watchMovies, watchShows] = await fetchLibrary(accessToken);
+  } catch (error) {
+    const unauthorized = error instanceof Error && error.message.includes("(401)");
+    if (!accessToken || !unauthorized) throw error;
+    accessToken = await forceRefreshTraktAccessToken();
+    try {
+      [watchedMovies, watchedShows, ratedMovies, ratedShows, watchMovies, watchShows] = await fetchLibrary(accessToken);
+    } catch (retryError) {
+      const retryUnauthorized = retryError instanceof Error && retryError.message.includes("(401)");
+      if (!retryUnauthorized) throw retryError;
+      [watchedMovies, watchedShows, ratedMovies, ratedShows, watchMovies, watchShows] = await fetchLibrary(null);
+    }
+  }
 
   const items = mergeWatchlist(
     mergeRatings([...parseWatchedMovies(watchedMovies), ...parseWatchedShows(watchedShows)], [

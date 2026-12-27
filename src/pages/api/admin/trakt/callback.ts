@@ -36,9 +36,10 @@ export const GET: APIRoute = async ({ url, request }) => {
   }
 
   try {
-    const tokens = await exchangeTraktAuthorizationCode(code, traktOauthCallbackUrl(url), verifier);
+    const redirectUri = traktOauthCallbackUrl(url);
+    const tokens = await exchangeTraktAuthorizationCode(code, redirectUri, verifier);
     const username = await fetchTraktUsername(tokens.access_token);
-    saveTraktTokens(tokens, username);
+    saveTraktTokens({ ...tokens, redirect_uri: redirectUri }, username);
     return redirectAdmin("connected", secure);
   } catch {
     return redirectAdmin("error", secure);

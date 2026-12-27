@@ -99,6 +99,120 @@ describe("Trakt token refresh rotation", () => {
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps a still-valid access token when refresh fails", async () => {
+    process.env.TRAKT_CLIENT_ID = "trakt-client";
+    process.env.TRAKT_CLIENT_SECRET = "trakt-secret";
+    saveTraktTokens(
+      {
+        access_token: "still-valid-access",
+        refresh_token: "refresh-one",
+        created_at: Math.floor(Date.now() / 1000) - (7 * 24 * 60 * 60 - 12 * 60 * 60),
+        expires_in: 7 * 24 * 60 * 60,
+      },
+      "erbilnas",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse({ error: "invalid_grant" }, 400)),
+    );
+
+    await expect(getValidTraktAccessToken()).resolves.toBe("still-valid-access");
+    expect(readStoredTraktTokens()?.access_token).toBe("still-valid-access");
+  });
+
+  it("returns null when an expired token cannot be refreshed", async () => {
+    process.env.TRAKT_CLIENT_ID = "trakt-client";
+    process.env.TRAKT_CLIENT_SECRET = "trakt-secret";
+    saveTraktTokens(
+      {
+        access_token: "expired-access",
+        refresh_token: "refresh-one",
+        created_at: Math.floor(Date.now() / 1000) - 8 * 24 * 60 * 60,
+        expires_in: 7 * 24 * 60 * 60,
+      },
+      "erbilnas",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse({ error: "invalid_grant" }, 400)),
+    );
+
+    await expect(getValidTraktAccessToken()).resolves.toBeNull();
+    expect(readStoredTraktTokens()?.access_token).toBe("expired-access");
+  });
+
+  it("does not restore tokens if Trakt is disconnected during an in-flight refresh", async () => {
+    process.env.TRAKT_CLIENT_ID = "trakt-client";
+    process.env.TRAKT_CLIENT_SECRET = "trakt-secret";
+    saveTraktTokens(
+      {
+        access_token: "stale-access",
+        refresh_token: "refresh-one",
+        created_at: Math.floor(Date.now() / 1000) - 6 * 24 * 60 * 60,
+        expires_in: 7 * 24 * 60 * 60,
+      },
+      "erbilnas",
+    );
+
+    let releaseRefresh: ((value: Response) => void) | undefined;
+    const refreshStarted = new Promise<void>((resolve) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => {
+          resolve();
+          return new Promise<Response>((release) => {
+            releaseRefresh = release;
+          });
+        }),
+      );
+    });
+
+    const tokenPromise = getValidTraktAccessToken();
+    await refreshStarted;
+    deleteTraktTokens();
+    releaseRefresh?.(
+      jsonResponse({
+        access_token: "fresh-access",
+        refresh_token: "refresh-two",
+        created_at: Math.floor(Date.now() / 1000),
+        expires_in: 7 * 24 * 60 * 60,
+      }),
+    );
+
+    await expect(tokenPromise).resolves.toBeNull();
+    expect(readStoredTraktTokens()).toBeNull();
+  });
+
+  it("sends the connect-time redirect URI when refreshing", async () => {
+    process.env.TRAKT_CLIENT_ID = "trakt-client";
+    process.env.TRAKT_CLIENT_SECRET = "trakt-secret";
+    saveTraktTokens(
+      {
+        access_token: "stale-access",
+        refresh_token: "refresh-one",
+        created_at: Math.floor(Date.now() / 1000) - 6 * 24 * 60 * 60,
+        expires_in: 7 * 24 * 60 * 60,
+        redirect_uri: "https://atlas.erbilnas.com/api/admin/trakt/callback",
+      },
+      "erbilnas",
+    );
+
+    const fetchMock = vi.fn(async (_input: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { redirect_uri?: string };
+      expect(body.redirect_uri).toBe("https://atlas.erbilnas.com/api/admin/trakt/callback");
+      return jsonResponse({
+        access_token: "fresh-access",
+        refresh_token: "refresh-two",
+        created_at: Math.floor(Date.now() / 1000),
+        expires_in: 7 * 24 * 60 * 60,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getValidTraktAccessToken()).resolves.toBe("fresh-access");
+    expect(readStoredTraktTokens()?.redirect_uri).toBe("https://atlas.erbilnas.com/api/admin/trakt/callback");
+  });
 });
 
 describe("Trakt OAuth routes", () => {
@@ -199,6 +313,7 @@ describe("Trakt OAuth routes", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("Location")).toBe("/admin?trakt=connected");
     expect(readStoredTraktTokens()?.access_token).toBe("callback-access");
+    expect(readStoredTraktTokens()?.redirect_uri).toBe("http://localhost:3000/api/admin/trakt/callback");
 
     const status = await traktStatus({
       request: new Request("http://localhost:3000/api/admin/trakt/status", { headers: { cookie: adminCookie() } }),
@@ -246,6 +361,7 @@ describe("Trakt authenticated sync vs public fallback", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     delete process.env.TRAKT_CLIENT_ID;
+    delete process.env.TRAKT_CLIENT_SECRET;
     delete process.env.TMDB_API_KEY;
     deleteTraktTokens();
   });
@@ -305,5 +421,96 @@ describe("Trakt authenticated sync vs public fallback", () => {
       .map((call) => new URL(String(call[0])))
       .filter((url) => url.pathname === "/sync/watched/movies");
     expect(moviePages).toHaveLength(2);
+  });
+
+  it("continues authenticated sync when refresh fails but the access token is still valid", async () => {
+    process.env.TRAKT_CLIENT_ID = "trakt-client";
+    process.env.TRAKT_CLIENT_SECRET = "trakt-secret";
+    saveTraktTokens(
+      {
+        access_token: "still-valid-access",
+        refresh_token: "refresh-one",
+        created_at: Math.floor(Date.now() / 1000) - (7 * 24 * 60 * 60 - 12 * 60 * 60),
+        expires_in: 7 * 24 * 60 * 60,
+      },
+      "erbilnas",
+    );
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://auth.trakt.tv/oauth/token") {
+        return jsonResponse({ error: "invalid_grant" }, 400);
+      }
+      const parsed = new URL(url);
+      expect(parsed.pathname.startsWith("/sync/")).toBe(true);
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer still-valid-access");
+      return jsonResponse([]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(syncTrakt()).resolves.toEqual({ processed: 0, upserted: 0 });
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes("/sync/"))).toBe(true);
+  });
+
+  it("falls back to public /users endpoints when an expired token cannot be refreshed", async () => {
+    process.env.TRAKT_CLIENT_ID = "trakt-client";
+    process.env.TRAKT_CLIENT_SECRET = "trakt-secret";
+    saveTraktTokens(
+      {
+        access_token: "expired-access",
+        refresh_token: "refresh-one",
+        created_at: Math.floor(Date.now() / 1000) - 8 * 24 * 60 * 60,
+        expires_in: 7 * 24 * 60 * 60,
+      },
+      "erbilnas",
+    );
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://auth.trakt.tv/oauth/token") {
+        return jsonResponse({ error: "invalid_grant" }, 400);
+      }
+      const parsed = new URL(url);
+      expect(parsed.pathname.startsWith("/users/erbilnas/")).toBe(true);
+      expect(new Headers(init?.headers).get("Authorization")).toBeNull();
+      return jsonResponse([]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(syncTrakt()).resolves.toEqual({ processed: 0, upserted: 0 });
+    expect(fetchMock.mock.calls.some((call) => new URL(String(call[0]), "https://api.trakt.tv").pathname.startsWith("/users/"))).toBe(
+      true,
+    );
+  });
+
+  it("refreshes once after a /sync 401 and retries with the new token", async () => {
+    process.env.TRAKT_CLIENT_ID = "trakt-client";
+    process.env.TRAKT_CLIENT_SECRET = "trakt-secret";
+    saveTraktTokens(sampleTokens, "erbilnas");
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://auth.trakt.tv/oauth/token") {
+        return jsonResponse({
+          access_token: "fresh-access",
+          refresh_token: "refresh-two",
+          created_at: Math.floor(Date.now() / 1000),
+          expires_in: 7 * 24 * 60 * 60,
+        });
+      }
+      const parsed = new URL(url);
+      const authorization = new Headers(init?.headers).get("Authorization");
+      if (parsed.pathname.startsWith("/sync/") && authorization === "Bearer access-one") {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      expect(parsed.pathname.startsWith("/sync/")).toBe(true);
+      expect(authorization).toBe("Bearer fresh-access");
+      return jsonResponse([]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(syncTrakt()).resolves.toEqual({ processed: 0, upserted: 0 });
+    expect(fetchMock.mock.calls.some((call) => String(call[0]) === "https://auth.trakt.tv/oauth/token")).toBe(true);
+    expect(readStoredTraktTokens()?.access_token).toBe("fresh-access");
   });
 });

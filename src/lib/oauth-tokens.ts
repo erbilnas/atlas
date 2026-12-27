@@ -8,6 +8,7 @@ export type OauthTokenPayload = {
   refresh_token: string;
   created_at: number;
   expires_in: number;
+  redirect_uri?: string;
 };
 
 export type EncryptedBlob = {
@@ -29,11 +30,21 @@ const TRAKT_TOKEN_URL = "https://auth.trakt.tv/oauth/token";
 const TRAKT_REVOKE_URL = "https://auth.trakt.tv/oauth/revoke";
 
 let refreshInFlight: Promise<string | null> | null = null;
+let warnedShortSessionSecret = false;
+const MIN_SESSION_SECRET_LENGTH = 32;
 
 function oauthKey(): Buffer {
   const secret = config.sessionSecret();
   if (!secret) {
     throw new Error("SESSION_SECRET is not configured");
+  }
+  if (
+    !warnedShortSessionSecret &&
+    secret.length < MIN_SESSION_SECRET_LENGTH &&
+    traktOauthConfigured()
+  ) {
+    warnedShortSessionSecret = true;
+    console.warn("SESSION_SECRET is shorter than 32 characters. Use a long random value before connecting Trakt.");
   }
   return createHash("sha256").update(`atlas:oauth:${secret}`).digest();
 }
@@ -70,6 +81,7 @@ export function decryptOauthPayload(blob: EncryptedBlob): OauthTokenPayload {
     refresh_token: parsed.refresh_token,
     created_at: parsed.created_at,
     expires_in: parsed.expires_in,
+    ...(typeof parsed.redirect_uri === "string" && parsed.redirect_uri ? { redirect_uri: parsed.redirect_uri } : {}),
   };
 }
 
@@ -107,6 +119,41 @@ export function saveTraktTokens(payload: OauthTokenPayload, username: string | n
       expiresAt,
       updatedAt,
     });
+}
+
+function persistRotatedTokensIfCurrent(
+  expectedUpdatedAt: string,
+  expectedCiphertext: string,
+  payload: OauthTokenPayload,
+  username: string | null,
+): boolean {
+  getDb();
+  const encrypted = encryptOauthPayload(payload);
+  const result = getSqlite()
+    .prepare(
+      `UPDATE oauth_tokens
+       SET ciphertext = @ciphertext,
+           iv = @iv,
+           tag = @tag,
+           username = @username,
+           expires_at = @expiresAt,
+           updated_at = @updatedAt
+       WHERE provider = @provider
+         AND updated_at = @expectedUpdatedAt
+         AND ciphertext = @expectedCiphertext`,
+    )
+    .run({
+      provider: TRAKT_PROVIDER,
+      ciphertext: encrypted.ciphertext,
+      iv: encrypted.iv,
+      tag: encrypted.tag,
+      username,
+      expiresAt: expiresAtIso(payload),
+      updatedAt: new Date().toISOString(),
+      expectedUpdatedAt,
+      expectedCiphertext,
+    });
+  return result.changes === 1;
 }
 
 export function deleteTraktTokens(): void {
@@ -160,6 +207,10 @@ function parseTokenResponse(json: unknown): OauthTokenPayload {
   };
 }
 
+function refreshRedirectUri(payload: OauthTokenPayload): string {
+  return payload.redirect_uri || traktOauthCallbackUrl();
+}
+
 async function postTraktOauth(url: string, body: Record<string, string>): Promise<unknown> {
   const response = await fetch(url, {
     method: "POST",
@@ -192,13 +243,16 @@ export async function exchangeTraktAuthorizationCode(
   return parseTokenResponse(json);
 }
 
-export async function refreshTraktTokens(refreshToken: string): Promise<OauthTokenPayload> {
+export async function refreshTraktTokens(
+  refreshToken: string,
+  redirectUri = traktOauthCallbackUrl(),
+): Promise<OauthTokenPayload> {
   const json = await postTraktOauth(TRAKT_TOKEN_URL, {
     grant_type: "refresh_token",
     refresh_token: refreshToken,
     client_id: config.traktClientId(),
     client_secret: config.traktClientSecret(),
-    redirect_uri: traktOauthCallbackUrl(),
+    redirect_uri: redirectUri,
   });
   return parseTokenResponse(json);
 }
@@ -230,13 +284,26 @@ export async function fetchTraktUsername(accessToken: string): Promise<string | 
   return json.username ?? json.user?.username ?? null;
 }
 
+function tokenExpiryMs(payload: OauthTokenPayload, expiresAt: string | null): number {
+  return expiresAt ? Date.parse(expiresAt) : (payload.created_at + payload.expires_in) * 1000;
+}
+
 function tokenNeedsRefresh(payload: OauthTokenPayload, expiresAt: string | null): boolean {
-  const expiryMs = expiresAt ? Date.parse(expiresAt) : (payload.created_at + payload.expires_in) * 1000;
+  const expiryMs = tokenExpiryMs(payload, expiresAt);
   if (!Number.isFinite(expiryMs)) return true;
   return expiryMs - Date.now() <= REFRESH_WINDOW_MS;
 }
 
-async function refreshAndPersist(): Promise<string | null> {
+function tokenExpired(payload: OauthTokenPayload, expiresAt: string | null): boolean {
+  const expiryMs = tokenExpiryMs(payload, expiresAt);
+  return !Number.isFinite(expiryMs) || expiryMs <= Date.now();
+}
+
+function usableAccessToken(payload: OauthTokenPayload, expiresAt: string | null): string | null {
+  return tokenExpired(payload, expiresAt) ? null : payload.access_token;
+}
+
+async function refreshAndPersist(force = false): Promise<string | null> {
   const row = readTraktRow();
   if (!row) return null;
   let payload: OauthTokenPayload;
@@ -245,14 +312,40 @@ async function refreshAndPersist(): Promise<string | null> {
   } catch {
     return null;
   }
-  if (!tokenNeedsRefresh(payload, row.expiresAt)) {
+  if (!force && !tokenNeedsRefresh(payload, row.expiresAt)) {
     return payload.access_token;
   }
-  const rotated = await refreshTraktTokens(payload.refresh_token);
-  getSqlite().transaction(() => {
-    saveTraktTokens(rotated, row.username);
-  })();
-  return rotated.access_token;
+  try {
+    const rotated = await refreshTraktTokens(payload.refresh_token, refreshRedirectUri(payload));
+    if (payload.redirect_uri) rotated.redirect_uri = payload.redirect_uri;
+    const persisted = persistRotatedTokensIfCurrent(row.updatedAt, row.ciphertext, rotated, row.username);
+    if (persisted) return rotated.access_token;
+    const current = readTraktRow();
+    if (!current) return null;
+    try {
+      const currentPayload = decryptOauthPayload(current);
+      return usableAccessToken(currentPayload, current.expiresAt);
+    } catch {
+      return null;
+    }
+  } catch {
+    const fallback = usableAccessToken(payload, row.expiresAt);
+    if (fallback) {
+      console.warn("Trakt token refresh failed; continuing with the current access token.");
+      return fallback;
+    }
+    console.warn("Trakt token refresh failed and the access token has expired. Reconnect Trakt from /admin.");
+    return null;
+  }
+}
+
+async function withRefreshLock(force: boolean): Promise<string | null> {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshAndPersist(force).finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
 }
 
 export async function getValidTraktAccessToken(): Promise<string | null> {
@@ -267,12 +360,11 @@ export async function getValidTraktAccessToken(): Promise<string | null> {
   if (!tokenNeedsRefresh(payload, row.expiresAt)) {
     return payload.access_token;
   }
-  if (!refreshInFlight) {
-    refreshInFlight = refreshAndPersist().finally(() => {
-      refreshInFlight = null;
-    });
-  }
-  return refreshInFlight;
+  return withRefreshLock(false);
+}
+
+export async function forceRefreshTraktAccessToken(): Promise<string | null> {
+  return withRefreshLock(true);
 }
 
 export function traktAuthorizeUrl(state: string, redirectUri: string, codeChallenge: string): string {
