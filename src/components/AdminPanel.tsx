@@ -16,77 +16,102 @@ export default function AdminPanel({ runs, items }: { runs: SyncRun[]; items: It
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
+  async function readJson(response: Response) {
+    try {
+      return await response.json();
+    } catch {
+      return { error: "Invalid response" };
+    }
+  }
+
   async function sync(source: string) {
     setBusy(true);
     setMessage(`Syncing ${source}...`);
-    const response = await fetch("/api/admin/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ source }),
-    });
-    const json = await response.json();
-    setBusy(false);
-    setMessage(JSON.stringify(json));
-    if (response.ok) window.location.reload();
+    try {
+      const response = await fetch("/api/admin/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source }),
+      });
+      const json = await readJson(response);
+      setMessage(JSON.stringify(json));
+      if (response.ok) window.location.reload();
+    } catch (error) {
+      setMessage(JSON.stringify({ error: error instanceof Error ? error.message : "Request failed" }));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function upload(form: HTMLFormElement) {
     setBusy(true);
-    const response = await fetch("/api/admin/import/goodreads", {
-      method: "POST",
-      body: new FormData(form),
-    });
-    const json = await response.json();
-    setBusy(false);
-    setMessage(JSON.stringify(json));
-    if (response.ok) window.location.reload();
+    try {
+      const response = await fetch("/api/admin/import/goodreads", {
+        method: "POST",
+        body: new FormData(form),
+      });
+      const json = await readJson(response);
+      setMessage(JSON.stringify(json));
+      if (response.ok) window.location.reload();
+    } catch (error) {
+      setMessage(JSON.stringify({ error: error instanceof Error ? error.message : "Request failed" }));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function uploadJson(form: HTMLFormElement) {
     setBusy(true);
-    const file = new FormData(form).get("file");
-    if (!(file instanceof File)) {
-      setBusy(false);
-      setMessage(JSON.stringify({ error: "JSON file is required" }));
-      return;
-    }
-    let payload: unknown;
     try {
-      payload = JSON.parse(await file.text());
-    } catch {
+      const file = new FormData(form).get("file");
+      if (!(file instanceof File)) {
+        setMessage(JSON.stringify({ error: "JSON file is required" }));
+        return;
+      }
+      let payload: unknown;
+      try {
+        payload = JSON.parse(await file.text());
+      } catch {
+        setMessage(JSON.stringify({ error: "Invalid JSON" }));
+        return;
+      }
+      const response = await fetch("/api/admin/import/exophase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await readJson(response);
+      setMessage(JSON.stringify(json));
+      if (response.ok) window.location.reload();
+    } catch (error) {
+      setMessage(JSON.stringify({ error: error instanceof Error ? error.message : "Request failed" }));
+    } finally {
       setBusy(false);
-      setMessage(JSON.stringify({ error: "Invalid JSON" }));
-      return;
     }
-    const response = await fetch("/api/admin/import/exophase", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const json = await response.json();
-    setBusy(false);
-    setMessage(JSON.stringify(json));
-    if (response.ok) window.location.reload();
   }
 
   async function saveExtension(form: HTMLFormElement) {
     const data = new FormData(form);
-    const response = await fetch("/api/admin/extensions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mediaItemId: Number(data.get("mediaItemId")),
-        customNotes: String(data.get("customNotes") ?? ""),
-        tags: String(data.get("tags") ?? ""),
-        extraPlaytimeMinutes: data.get("extraPlaytimeMinutes")
-          ? Number(data.get("extraPlaytimeMinutes"))
-          : null,
-        customWatchedDate: String(data.get("customWatchedDate") ?? "") || null,
-        isFavorite: data.get("isFavorite") === "on",
-      }),
-    });
-    const json = await response.json();
-    setMessage(JSON.stringify(json));
+    try {
+      const response = await fetch("/api/admin/extensions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mediaItemId: Number(data.get("mediaItemId")),
+          customNotes: String(data.get("customNotes") ?? ""),
+          tags: String(data.get("tags") ?? ""),
+          extraPlaytimeMinutes: data.get("extraPlaytimeMinutes")
+            ? Number(data.get("extraPlaytimeMinutes"))
+            : null,
+          customWatchedDate: String(data.get("customWatchedDate") ?? "") || null,
+          isFavorite: data.get("isFavorite") === "on",
+        }),
+      });
+      const json = await readJson(response);
+      setMessage(JSON.stringify(json));
+    } catch (error) {
+      setMessage(JSON.stringify({ error: error instanceof Error ? error.message : "Request failed" }));
+    }
   }
 
   const sources = ["all", "hltb", "exophase", "trakt", "bgg", "tiyatrolar"] as const;

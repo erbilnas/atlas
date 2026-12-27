@@ -112,11 +112,11 @@ export function latestSyncAt(sources: string[]): string | null {
   const run = db
     .select()
     .from(schema.syncRuns)
-    .where(inArray(schema.syncRuns.source, sources))
+    .where(and(inArray(schema.syncRuns.source, sources), eq(schema.syncRuns.status, "success")))
     .orderBy(desc(schema.syncRuns.id))
     .limit(1)
     .get();
-  return run?.finishedAt ?? run?.startedAt ?? null;
+  return run?.finishedAt ?? null;
 }
 
 export function getItemBySlug(slug: string) {

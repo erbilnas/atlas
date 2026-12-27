@@ -306,8 +306,7 @@ textarea {
   aspect-ratio: 3 / 4;
 }
 
-.cover img,
-.mosaic img {
+.cover img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -358,6 +357,14 @@ textarea {
   padding: 0.5rem 0.65rem;
   min-width: min(12rem, 100%);
   max-width: 100%;
+}
+
+.admin-form input[type="checkbox"] {
+  min-width: 0;
+  width: 1rem;
+  height: 1rem;
+  padding: 0;
+  accent-color: var(--ink);
 }
 
 .toolbar input[aria-label="Search titles"] {
@@ -441,7 +448,7 @@ textarea {
 
 .badge-accent {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .ledger {
@@ -625,7 +632,8 @@ textarea {
   }
 
   .nav-drawer-panel a[aria-current="page"] {
-    color: var(--accent);
+    color: var(--ink);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 
   .overview-mast,
