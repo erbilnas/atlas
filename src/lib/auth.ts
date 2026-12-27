@@ -21,15 +21,27 @@ function sign(payload: string): string {
   return createHmac("sha256", secret()).update(payload).digest("base64url");
 }
 
-export function createSessionCookie(login: string): string {
+function cookieSuffix(secure: boolean): string {
+  return `Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+
+export function createSessionCookie(login: string, secure = false): string {
   const session: SessionUser = { login, exp: Math.floor(Date.now() / 1000) + MAX_AGE_SEC };
   const payload = Buffer.from(JSON.stringify(session)).toString("base64url");
   const token = `${payload}.${sign(payload)}`;
-  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE_SEC}`;
+  return `${COOKIE}=${token}; ${cookieSuffix(secure)}; Max-Age=${MAX_AGE_SEC}`;
 }
 
-export function clearSessionCookie(): string {
-  return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+export function clearSessionCookie(secure = false): string {
+  return `${COOKIE}=; ${cookieSuffix(secure)}; Max-Age=0`;
+}
+
+export function createOauthStateCookie(state: string, secure = false): string {
+  return `atlas_oauth_state=${state}; ${cookieSuffix(secure)}; Max-Age=600`;
+}
+
+export function clearOauthStateCookie(secure = false): string {
+  return `atlas_oauth_state=; ${cookieSuffix(secure)}; Max-Age=0`;
 }
 
 export function readSession(cookieHeader: string | null): SessionUser | null {
@@ -63,9 +75,12 @@ export function isAdminRequest(request: Request): boolean {
 export function assertSameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
-  if (!origin || !host) return false;
+  if (!origin) return false;
   try {
-    return new URL(origin).host === host;
+    const originHost = new URL(origin).host;
+    if (host && originHost === host) return true;
+    const configured = config.configuredSiteUrl();
+    return Boolean(configured && new URL(configured).host === originHost);
   } catch {
     return false;
   }

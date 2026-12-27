@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
-import { createSessionCookie } from "../../../lib/auth";
-import { config } from "../../../lib/config";
+import { clearOauthStateCookie, createSessionCookie } from "../../../lib/auth";
+import { config, oauthCallbackUrl, requestIsHttps } from "../../../lib/config";
 
 export const GET: APIRoute = async ({ url, request }) => {
   const code = url.searchParams.get("code");
@@ -23,7 +23,7 @@ export const GET: APIRoute = async ({ url, request }) => {
       client_id: config.githubClientId(),
       client_secret: config.githubClientSecret(),
       code,
-      redirect_uri: `${url.origin}/api/auth/callback`,
+      redirect_uri: oauthCallbackUrl(url),
     }),
   });
   const tokenJson = (await tokenResponse.json()) as { access_token?: string };
@@ -43,8 +43,9 @@ export const GET: APIRoute = async ({ url, request }) => {
     return new Response("This GitHub account is not allowed to administer Atlas.", { status: 403 });
   }
 
+  const secure = requestIsHttps(request, url);
   const headers = new Headers({ Location: "/admin" });
-  headers.append("Set-Cookie", createSessionCookie(user.login));
-  headers.append("Set-Cookie", "atlas_oauth_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+  headers.append("Set-Cookie", createSessionCookie(user.login, secure));
+  headers.append("Set-Cookie", clearOauthStateCookie(secure));
   return new Response(null, { status: 302, headers });
 };

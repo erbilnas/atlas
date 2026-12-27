@@ -59,6 +59,17 @@ Required for admin access:
 - `GITHUB_CLIENT_SECRET`
 - `SESSION_SECRET`
 - `GITHUB_ADMIN_LOGIN` (defaults to `erbilnas`)
+- `PUBLIC_SITE_URL` set to the public origin, for example `https://atlas.erbilnas.com`
+
+### Production smoke check
+
+After deploy, confirm GitHub login and the admin Goodreads upload against the public host:
+
+```bash
+curl -sI "https://atlas.erbilnas.com/api/auth/login" | grep -i '^location:'
+```
+
+The `redirect_uri` query value must be `https://atlas.erbilnas.com/api/auth/callback`. Then sign in at `/admin` and upload a Goodreads CSV. The upload must succeed instead of returning `403 Cross-site POST form submissions are forbidden`.
 
 Optional source credentials:
 

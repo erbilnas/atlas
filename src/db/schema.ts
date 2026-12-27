@@ -26,6 +26,18 @@ export type MediaStatus = (typeof mediaStatuses)[number];
 export type SourceName = (typeof sourceNames)[number];
 export type SyncStatus = (typeof syncStatuses)[number];
 
+export const cachedImages = sqliteTable("cached_images", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  sourceUrl: text("source_url").notNull().unique(),
+  source: text("source").notNull(),
+  hash: text("hash").notNull(),
+  width: integer("width"),
+  height: integer("height"),
+  mimeType: text("mime_type").notNull(),
+  status: text("status").notNull(),
+  fetchedAt: text("fetched_at").notNull(),
+});
+
 export const mediaItems = sqliteTable("media_items", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   slug: text("slug").notNull().unique(),
@@ -40,7 +52,7 @@ export const mediaItems = sqliteTable("media_items", {
   startedAt: text("started_at"),
   completedAt: text("completed_at"),
   addedAt: text("added_at"),
-  coverImageId: integer("cover_image_id"),
+  coverImageId: integer("cover_image_id").references(() => cachedImages.id, { onDelete: "set null" }),
   primarySource: text("primary_source", { enum: sourceNames }).notNull(),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
@@ -114,18 +126,6 @@ export const userExtensions = sqliteTable("user_extensions", {
   isFavorite: integer("is_favorite", { mode: "boolean" }).notNull().default(false),
   isHidden: integer("is_hidden", { mode: "boolean" }).notNull().default(false),
   updatedAt: text("updated_at").notNull(),
-});
-
-export const cachedImages = sqliteTable("cached_images", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  sourceUrl: text("source_url").notNull().unique(),
-  source: text("source").notNull(),
-  hash: text("hash").notNull(),
-  width: integer("width"),
-  height: integer("height"),
-  mimeType: text("mime_type").notNull(),
-  status: text("status").notNull(),
-  fetchedAt: text("fetched_at").notNull(),
 });
 
 export const syncRuns = sqliteTable("sync_runs", {

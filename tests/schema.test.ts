@@ -39,5 +39,22 @@ describe("database schema and migrations", () => {
 
     const row = db.select().from(schema.mediaItems).all().find((item) => item.slug === "game-schema-check");
     expect(row?.title).toBe("Schema Check");
+
+    const foreignKeys = sqlite.prepare("PRAGMA foreign_key_list(media_items)").all() as Array<{
+      table: string;
+      from: string;
+      to: string;
+      on_delete: string;
+    }>;
+    expect(foreignKeys).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          table: "cached_images",
+          from: "cover_image_id",
+          to: "id",
+          on_delete: "SET NULL",
+        }),
+      ]),
+    );
   });
 });

@@ -23,7 +23,9 @@ export function getSqlite(): Database.Database {
 export function getDb(): AtlasDb {
   if (!db) {
     db = drizzle(getSqlite(), { schema });
+    getSqlite().pragma("foreign_keys = OFF");
     migrate(db, { migrationsFolder: path.resolve("drizzle") });
+    getSqlite().pragma("foreign_keys = ON");
   }
   return db;
 }

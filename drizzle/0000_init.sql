@@ -29,7 +29,8 @@ CREATE TABLE `media_items` (
 	`cover_image_id` integer,
 	`primary_source` text NOT NULL,
 	`created_at` text NOT NULL,
-	`updated_at` text NOT NULL
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`cover_image_id`) REFERENCES `cached_images`(`id`) ON UPDATE no action ON DELETE set null
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `media_items_slug_unique` ON `media_items` (`slug`);

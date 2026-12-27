@@ -34,4 +34,22 @@ export const config = {
   githubAdminLogin: () => env("GITHUB_ADMIN_LOGIN", "erbilnas"),
   sessionSecret: () => env("SESSION_SECRET"),
   siteUrl: () => env("PUBLIC_SITE_URL", "http://localhost:3000"),
+  configuredSiteUrl: () => {
+    const value = process.env.PUBLIC_SITE_URL?.trim();
+    return value ? value.replace(/\/+$/, "") : null;
+  },
 };
+
+export function oauthCallbackUrl(requestUrl: URL): string {
+  const base = config.configuredSiteUrl() ?? requestUrl.origin;
+  return `${base}/api/auth/callback`;
+}
+
+export function requestIsHttps(request: Request, url?: URL): boolean {
+  const configured = config.configuredSiteUrl();
+  if (configured?.startsWith("https://")) return true;
+  const forwarded = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (forwarded === "https") return true;
+  const protocol = url?.protocol ?? new URL(request.url).protocol;
+  return protocol === "https:";
+}

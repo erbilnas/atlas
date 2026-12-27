@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createSessionCookie, readSession, requireAdmin } from "../src/lib/auth";
+import { POST as saveExtension } from "../src/pages/api/admin/extensions";
+import {
+  createOauthStateCookie,
+  createSessionCookie,
+  readSession,
+  requireAdmin,
+} from "../src/lib/auth";
+import { oauthCallbackUrl, requestIsHttps } from "../src/lib/config";
+import { getDb, schema } from "../src/db";
 
 describe("admin auth protection", () => {
   it("rejects admin API calls without a session", () => {
@@ -30,5 +38,97 @@ describe("admin auth protection", () => {
       true,
     );
     expect(csrf?.status).toBe(403);
+  });
+
+  it("builds the OAuth callback from PUBLIC_SITE_URL and falls back to the request origin", () => {
+    const previous = process.env.PUBLIC_SITE_URL;
+    process.env.PUBLIC_SITE_URL = "https://atlas.erbilnas.com/";
+    expect(oauthCallbackUrl(new URL("https://localhost/api/auth/login"))).toBe(
+      "https://atlas.erbilnas.com/api/auth/callback",
+    );
+
+    delete process.env.PUBLIC_SITE_URL;
+    expect(oauthCallbackUrl(new URL("http://localhost:3000/api/auth/login"))).toBe(
+      "http://localhost:3000/api/auth/callback",
+    );
+
+    if (previous === undefined) delete process.env.PUBLIC_SITE_URL;
+    else process.env.PUBLIC_SITE_URL = previous;
+  });
+
+  it("marks session and OAuth cookies Secure on HTTPS", () => {
+    expect(createSessionCookie("erbilnas", true)).toContain("Secure");
+    expect(createOauthStateCookie("abc", true)).toContain("Secure");
+    expect(createSessionCookie("erbilnas", false)).not.toContain("Secure");
+
+    const previous = process.env.PUBLIC_SITE_URL;
+    process.env.PUBLIC_SITE_URL = "https://atlas.erbilnas.com";
+    expect(
+      requestIsHttps(new Request("http://localhost:3000/api/auth/login"), new URL("http://localhost:3000/api/auth/login")),
+    ).toBe(true);
+
+    delete process.env.PUBLIC_SITE_URL;
+    expect(
+      requestIsHttps(
+        new Request("http://localhost:3000/api/auth/login", { headers: { "x-forwarded-proto": "https" } }),
+        new URL("http://localhost:3000/api/auth/login"),
+      ),
+    ).toBe(true);
+    expect(
+      requestIsHttps(new Request("https://atlas.erbilnas.com/api/auth/login"), new URL("https://atlas.erbilnas.com/login")),
+    ).toBe(true);
+
+    if (previous === undefined) delete process.env.PUBLIC_SITE_URL;
+    else process.env.PUBLIC_SITE_URL = previous;
+  });
+});
+
+describe("admin extensions validation", () => {
+  function adminRequest(body: string): Request {
+    const cookie = createSessionCookie("erbilnas").split(";")[0] ?? "";
+    return new Request("http://localhost:3000/api/admin/extensions", {
+      method: "POST",
+      headers: {
+        cookie,
+        origin: "http://localhost:3000",
+        host: "localhost:3000",
+        "content-type": "application/json",
+      },
+      body,
+    });
+  }
+
+  it("returns 400 for invalid JSON", async () => {
+    const response = await saveExtension({ request: adminRequest("{") } as never);
+    expect(response.status).toBe(400);
+  });
+
+  it("returns 400 for an unknown mediaItemId", async () => {
+    const response = await saveExtension({
+      request: adminRequest(JSON.stringify({ mediaItemId: 999999, customNotes: "nope" })),
+    } as never);
+    expect(response.status).toBe(400);
+  });
+
+  it("saves notes for an existing item", async () => {
+    const inserted = getDb()
+      .insert(schema.mediaItems)
+      .values({
+        slug: "game-extension-target",
+        mediaType: "game",
+        title: "Extension Target",
+        normalizedTitle: "extension target",
+        status: "backlog",
+        primarySource: "manual",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+      .returning({ id: schema.mediaItems.id })
+      .get();
+
+    const response = await saveExtension({
+      request: adminRequest(JSON.stringify({ mediaItemId: inserted.id, customNotes: "Keep" })),
+    } as never);
+    expect(response.status).toBe(200);
   });
 });
