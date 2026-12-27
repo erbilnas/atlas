@@ -149,11 +149,11 @@ describe("Trakt TMDB cover skip", () => {
     seedCover("pending");
 
     const fetchMock = vi.fn(async (input: string | URL) => {
-      const url = String(input);
-      if (url.includes("api.themoviedb.org")) {
+      const parsed = new URL(String(input));
+      if (parsed.hostname === "api.themoviedb.org") {
         return new Response(JSON.stringify({ poster_path: "/heat.jpg" }), { status: 200 });
       }
-      if (url.includes("/watched/movies")) {
+      if (parsed.pathname.includes("/watched/movies")) {
         return new Response(
           JSON.stringify([
             {
@@ -181,9 +181,11 @@ describe("Trakt TMDB cover skip", () => {
 
     await syncTrakt();
 
-    const tmdbCalls = fetchMock.mock.calls.map((call) => String(call[0])).filter((url) => url.includes("themoviedb"));
-    expect(tmdbCalls.some((url) => url.includes("/movie/949"))).toBe(false);
-    expect(tmdbCalls.some((url) => url.includes("/movie/950"))).toBe(true);
-    expect(tmdbCalls.some((url) => url.includes("/movie/951"))).toBe(true);
+    const tmdbCalls = fetchMock.mock.calls
+      .map((call) => new URL(String(call[0])))
+      .filter((url) => url.hostname === "api.themoviedb.org");
+    expect(tmdbCalls.some((url) => url.pathname === "/3/movie/949")).toBe(false);
+    expect(tmdbCalls.some((url) => url.pathname === "/3/movie/950")).toBe(true);
+    expect(tmdbCalls.some((url) => url.pathname === "/3/movie/951")).toBe(true);
   });
 });
