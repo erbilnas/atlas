@@ -40,6 +40,26 @@ describe("admin Exophase import", () => {
     expect(invalidSchema.status).toBe(400);
   });
 
+  it("returns 400 for invalid meta.title or lastplayed_utc", async () => {
+    const badTitle = await importExophase({
+      request: adminRequest(
+        "http://localhost:3000/api/admin/import/exophase",
+        JSON.stringify({ games: [{ master_id: 1, meta: { title: 12 } }] }),
+      ),
+    } as never);
+    expect(badTitle.status).toBe(400);
+    expect(((await badTitle.json()) as { error: string }).error).toMatch(/meta\.title/);
+
+    const badPlayed = await importExophase({
+      request: adminRequest(
+        "http://localhost:3000/api/admin/import/exophase",
+        JSON.stringify({ games: [{ master_id: 2, lastplayed_utc: 1e20, meta: { title: "Valid Game" } }] }),
+      ),
+    } as never);
+    expect(badPlayed.status).toBe(400);
+    expect(((await badPlayed.json()) as { error: string }).error).toMatch(/lastplayed_utc/);
+  });
+
   it("upserts a valid Exophase payload", async () => {
     const payload = JSON.parse(readFileSync(path.join(fixtures, "exophase-page1.json"), "utf8"));
     const response = await importExophase({

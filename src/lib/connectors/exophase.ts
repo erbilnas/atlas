@@ -59,17 +59,58 @@ function gamesFromPayload(payload: unknown): ExophaseGame[] {
   return (payload as { games?: ExophaseGame[] })?.games ?? [];
 }
 
+function lastPlayedIso(value: number | null | undefined): string | null {
+  if (value == null || !Number.isFinite(value) || value <= 0) return null;
+  const date = new Date(value * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function isValidLastPlayedUtc(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== "number" || !Number.isFinite(value)) return false;
+  return !Number.isNaN(new Date(value * 1000).getTime());
+}
+
+function isExophaseGame(game: unknown): game is ExophaseGame {
+  if (!game || typeof game !== "object") return false;
+  const row = game as ExophaseGame;
+  return (
+    Number.isFinite(row.master_id) &&
+    typeof row.meta?.title === "string" &&
+    row.meta.title.trim().length > 0 &&
+    isValidLastPlayedUtc(row.lastplayed_utc)
+  );
+}
+
+export function validateExophaseImportPayload(payload: unknown): string | null {
+  if (!isExophasePayload(payload)) {
+    return "Expected { games: ExophaseGame[] } or ExophaseGame[]";
+  }
+  const games = gamesFromPayload(payload);
+  for (const [index, game] of games.entries()) {
+    if (!game || typeof game !== "object") {
+      return `games[${index}] must be an object`;
+    }
+    const title = (game as ExophaseGame).meta?.title;
+    if (typeof title !== "string" || title.trim().length === 0) {
+      return `games[${index}].meta.title must be a non-empty string`;
+    }
+    if (!isValidLastPlayedUtc((game as ExophaseGame).lastplayed_utc)) {
+      return `games[${index}].lastplayed_utc must be a finite epoch timestamp`;
+    }
+  }
+  return null;
+}
+
 export function parseExophasePayload(payload: unknown): ParsedExophaseGame[] {
   const games = gamesFromPayload(payload);
   return games
-    .filter((game) => Boolean(game?.master_id && game.meta?.title))
+    .filter(isExophaseGame)
     .map((game) => {
       const hours = game.playtimeUnits?.hours ?? 0;
       const minutes = game.playtimeUnits?.minutes ?? 0;
       const playtime = hours * 60 + minutes;
-      const lastPlayed = game.lastplayed_utc && game.lastplayed_utc > 0
-        ? new Date(game.lastplayed_utc * 1000).toISOString()
-        : null;
+      const lastPlayed = lastPlayedIso(game.lastplayed_utc);
       return {
         masterId: String(game.master_id),
         title: game.meta?.title ?? "Unknown",

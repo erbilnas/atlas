@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../../db";
 import { config } from "../config";
-import { fetchJson, sleep } from "../http";
+import { fetchJson, retryWaitMs, sleep } from "../http";
 import { clampRating, parseDate, yearFromDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
 import type { MediaStatus, MediaType } from "../../db/schema";
@@ -42,6 +42,7 @@ export type ParsedTraktItem = {
 const TRAKT_PAGE_LIMIT = 100;
 const TRAKT_PAGE_DELAY_MS = 150;
 const TRAKT_MAX_RETRIES = 5;
+const MAX_PAGES = 100;
 
 function traktHeaders(): HeadersInit {
   return {
@@ -70,10 +71,7 @@ async function traktFetch(url: string): Promise<Response> {
     if (attempt === TRAKT_MAX_RETRIES - 1) {
       throw new Error(`Request failed (429) for ${url}`);
     }
-    const retryAfter = Number(response.headers.get("retry-after") ?? "");
-    const waitMs =
-      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 500 * 2 ** attempt;
-    await sleep(waitMs);
+    await sleep(retryWaitMs(response.headers.get("retry-after"), 500 * 2 ** attempt));
   }
   throw new Error(`Request failed (429) for ${url}`);
 }
@@ -84,6 +82,10 @@ export async function traktGetAllPages<T>(path: string): Promise<T[]> {
   let pageCount = 1;
 
   while (page <= pageCount) {
+    if (page > MAX_PAGES) {
+      console.warn(`Trakt pagination capped at ${MAX_PAGES} pages for ${path}`);
+      break;
+    }
     const response = await traktFetch(traktPageUrl(path, page, TRAKT_PAGE_LIMIT));
     const rows = (await response.json()) as T[];
     if (!Array.isArray(rows) || rows.length === 0) break;
@@ -94,6 +96,11 @@ export async function traktGetAllPages<T>(path: string): Promise<T[]> {
       pageCount = headerCount;
     } else {
       pageCount = rows.length < TRAKT_PAGE_LIMIT ? page : page + 1;
+    }
+
+    if (pageCount > MAX_PAGES) {
+      console.warn(`Trakt pagination capped at ${MAX_PAGES} pages for ${path}`);
+      pageCount = MAX_PAGES;
     }
 
     if (page >= pageCount) break;

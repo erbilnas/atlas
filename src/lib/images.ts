@@ -91,6 +91,7 @@ export function isPrivateIp(ip: string): boolean {
       ipv4InRange(ip, "169.254.0.0", 16) ||
       ipv4InRange(ip, "172.16.0.0", 12) ||
       ipv4InRange(ip, "192.168.0.0", 16) ||
+      ipv4InRange(ip, "224.0.0.0", 4) ||
       ip === "255.255.255.255"
     );
   }
@@ -101,6 +102,7 @@ export function isPrivateIp(ip: string): boolean {
     if (hextets.every((part, index) => (index === 7 ? part <= 1 : part === 0))) return true;
     if ((first & 0xfe00) === 0xfc00) return true;
     if ((first & 0xffc0) === 0xfe80) return true;
+    if ((first & 0xff00) === 0xff00) return true;
     const mapped =
       hextets[0] === 0 &&
       hextets[1] === 0 &&

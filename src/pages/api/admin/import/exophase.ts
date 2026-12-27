@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { requireAdmin } from "../../../../lib/auth";
-import { importExophasePayload, isExophasePayload } from "../../../../lib/connectors/exophase";
+import { importExophasePayload, validateExophaseImportPayload } from "../../../../lib/connectors/exophase";
 import { runRecordedJob } from "../../../../lib/sync";
 
 export const POST: APIRoute = async ({ request }) => {
@@ -14,8 +14,9 @@ export const POST: APIRoute = async ({ request }) => {
     return Response.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  if (!isExophasePayload(payload)) {
-    return Response.json({ error: "Expected { games: ExophaseGame[] } or ExophaseGame[]" }, { status: 400 });
+  const invalid = validateExophaseImportPayload(payload);
+  if (invalid) {
+    return Response.json({ error: invalid }, { status: 400 });
   }
 
   let imported = { processed: 0, upserted: 0, linked: 0 };

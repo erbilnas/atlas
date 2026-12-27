@@ -3,6 +3,13 @@ import { Impit, type ImpitResponse } from "impit";
 let chromeClient: Impit | null = null;
 
 const RETRYABLE_STATUSES = new Set([403, 429, 503]);
+const MAX_RETRY_WAIT_MS = 30_000;
+
+export function retryWaitMs(retryAfterHeader: string | null, fallbackMs: number): number {
+  const retryAfter = Number(retryAfterHeader ?? "");
+  const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : fallbackMs;
+  return Math.min(Math.max(waitMs, 0), MAX_RETRY_WAIT_MS);
+}
 
 export function getChromeClient(): Impit {
   if (!chromeClient) {
@@ -39,9 +46,7 @@ export async function retryOnBlocked<T extends RetryableResponse>(
     if (last.ok || !RETRYABLE_STATUSES.has(last.status) || attempt === attempts - 1) {
       return last;
     }
-    const retryAfter = Number(last.headers.get("retry-after") ?? "");
-    const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : delay;
-    await sleep(waitMs);
+    await sleep(retryWaitMs(last.headers.get("retry-after"), delay));
     delay *= 2;
   }
   return last as T;
