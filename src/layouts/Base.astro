@@ -8,12 +8,12 @@ interface Props {
 
 const { title, current = "" } = Astro.props;
 const links = [
-  { href: "/games", label: "Games" },
-  { href: "/books", label: "Books" },
-  { href: "/screen", label: "Screen" },
-  { href: "/boardgames", label: "Board games" },
-  { href: "/theater", label: "Theater" },
-  { href: "/admin", label: "Admin" },
+  { href: "/", index: "00", label: "OVERVIEW" },
+  { href: "/games", index: "01", label: "GAMES" },
+  { href: "/screen", index: "02", label: "SCREEN" },
+  { href: "/books", index: "03", label: "BOOKS" },
+  { href: "/boardgames", index: "04", label: "BOARD" },
+  { href: "/theater", index: "05", label: "THEATER" },
 ];
 ---
 
@@ -22,28 +22,62 @@ const links = [
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
     <title>{title} · Atlas</title>
     <meta name="description" content="Atlas is a personal media hub for games, books, screen, board games, and theater." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
-    <header class="shell nav-rail">
-      <a href="/" class="display" style="font-size: 1.7rem;" aria-current={current === "/" ? "page" : undefined}>Atlas</a>
-      <nav class="nav-links" aria-label="Primary">
-        {
-          links.map((link) => (
-            <a href={link.href} aria-current={current === link.href ? "page" : undefined}>
-              {link.label}
-            </a>
-          ))
-        }
-      </nav>
+    <header class="masthead">
+      <div class="shell masthead-inner">
+        <a href="/" class="wordmark" aria-current={current === "/" ? "page" : undefined}>
+          <strong>ATLAS</strong>
+          <span>PERSONAL MEDIA INDEX</span>
+        </a>
+        <nav class="nav-links" aria-label="Primary">
+          {
+            links.map((link) => (
+              <a href={link.href} aria-current={current === link.href ? "page" : undefined}>
+                {link.index} {link.label}
+              </a>
+            ))
+          }
+        </nav>
+        <a class="nav-admin" href="/admin" aria-current={current === "/admin" ? "page" : undefined}>ADMIN</a>
+        <details class="nav-drawer">
+          <summary>MENU</summary>
+          <nav class="nav-drawer-panel" aria-label="Primary mobile">
+            {
+              links.map((link) => (
+                <a href={link.href} aria-current={current === link.href ? "page" : undefined}>
+                  {link.index} {link.label}
+                </a>
+              ))
+            }
+            <a href="/admin" aria-current={current === "/admin" ? "page" : undefined}>ADMIN</a>
+          </nav>
+        </details>
+      </div>
     </header>
     <main class="shell">
       <slot />
     </main>
-    <footer class="shell" style="padding: 3rem 0 2rem; color: var(--color-muted);">
+    <footer class="shell site-footer">
       Personal archive of played, read, watched, and staged work.
     </footer>
+    <script>
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        document.querySelectorAll("details.nav-drawer[open]").forEach((drawer) => {
+          drawer.removeAttribute("open");
+        });
+      });
+    </script>
   </body>
 </html>
