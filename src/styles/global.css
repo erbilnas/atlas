@@ -1,0 +1,209 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Gambarino";
+  src: url("/fonts/gambarino.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --font-display: "Gambarino", "Palatino Linotype", Palatino, serif;
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
+  --color-bg: #141210;
+  --color-surface: #1c1916;
+  --color-raised: #26221d;
+  --color-ink: #efe6d6;
+  --color-muted: #b3a48f;
+  --color-line: #3a342c;
+  --color-game: #c4a574;
+  --color-book: #9aa57a;
+  --color-screen: #c08978;
+  --color-board: #7fa394;
+  --color-theater: #b08aa0;
+}
+
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  min-height: 100%;
+  overflow-x: hidden;
+}
+
+body {
+  background-image: linear-gradient(180deg, #171411 0%, #141210 40%, #12100e 100%);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.display {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+.shell {
+  width: min(1180px, calc(100% - 2.5rem));
+  margin-inline: auto;
+}
+
+.nav-rail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  padding: 1.1rem 0 0.4rem;
+}
+
+.nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem 1.15rem;
+  color: var(--color-muted);
+  font-size: 0.95rem;
+}
+
+.nav-links a[aria-current="page"] {
+  color: var(--color-ink);
+  font-weight: 650;
+}
+
+.plate {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 2rem;
+  min-height: calc(100vh - 4rem);
+  align-items: stretch;
+  padding: 1.5rem 0 2.5rem;
+}
+
+.mosaic {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.45rem;
+  align-content: start;
+}
+
+.mosaic img,
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  background: #221e1a;
+}
+
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.kpi {
+  padding: 0.9rem 0 0.2rem;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 1rem 0.85rem;
+}
+
+.cover {
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  background: #221e1a;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 1.2rem 0 1.4rem;
+}
+
+.toolbar input,
+.toolbar select,
+.admin-form input,
+.admin-form textarea,
+.admin-form select {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+  padding: 0.55rem 0.7rem;
+  min-width: min(10rem, 100%);
+  max-width: 100%;
+}
+
+.tab {
+  background: transparent;
+  color: var(--color-muted);
+  border: 0;
+  padding: 0.2rem 0;
+  cursor: pointer;
+}
+
+.tab[aria-pressed="true"] {
+  color: var(--color-ink);
+  font-weight: 650;
+}
+
+.btn {
+  background: #c4a574;
+  color: #1a1612;
+  border: 0;
+  padding: 0.55rem 0.9rem;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.btn-quiet {
+  background: transparent;
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+  padding: 0.55rem 0.9rem;
+  cursor: pointer;
+}
+
+.meta {
+  color: var(--color-muted);
+  font-size: 0.86rem;
+}
+
+.item-detail {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 2rem;
+  padding: 1.5rem 0 3rem;
+}
+
+@media (max-width: 860px) {
+  .item-detail {
+    grid-template-columns: 1fr;
+  }
+
+  .plate,
+  .kpi-row {
+    grid-template-columns: 1fr;
+  }
+
+  .plate {
+    min-height: auto;
+  }
+
+  .mosaic {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .shell {
+    width: min(1180px, calc(100% - 1.5rem));
+  }
+}

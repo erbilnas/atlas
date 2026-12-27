@@ -1,0 +1,26 @@
+---
+import Base from "../layouts/Base.astro";
+import LibraryBrowser from "../components/LibraryBrowser";
+import { listLibrary } from "../lib/queries";
+
+const items = listLibrary(["game"]);
+---
+
+<Base title="Games" current="/games">
+  <h1 class="display" style="font-size: 3.2rem; margin: 1.2rem 0 0.3rem;">Games</h1>
+  <p class="meta">HowLongToBeat library with Exophase achievement progress.</p>
+  <LibraryBrowser
+    client:load
+    items={items}
+    platforms
+    empty="No games yet. Sync HowLongToBeat from Admin."
+    tabs={[
+      { id: "all", label: "All" },
+      { id: "playing", label: "Playing", status: "playing" },
+      { id: "completed", label: "Completed", status: "completed" },
+      { id: "backlog", label: "Backlog", status: "backlog" },
+      { id: "retired", label: "Retired", status: "retired" },
+      { id: "platinum", label: "100% / Platinum", platinum: true },
+    ]}
+  />
+</Base>
