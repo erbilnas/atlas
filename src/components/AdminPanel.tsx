@@ -12,7 +12,23 @@ type SyncRun = {
 
 type ItemOption = { id: number; title: string; slug: string };
 
-export default function AdminPanel({ runs, items }: { runs: SyncRun[]; items: ItemOption[] }) {
+type TraktStatus = {
+  configured: boolean;
+  connected: boolean;
+  username: string | null;
+  expiresAt: string | null;
+  secretMissing: boolean;
+};
+
+export default function AdminPanel({
+  runs,
+  items,
+  trakt,
+}: {
+  runs: SyncRun[];
+  items: ItemOption[];
+  trakt: TraktStatus;
+}) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -114,35 +130,97 @@ export default function AdminPanel({ runs, items }: { runs: SyncRun[]; items: It
     }
   }
 
+  async function disconnectTrakt() {
+    setBusy(true);
+    setMessage("Disconnecting Trakt...");
+    try {
+      const response = await fetch("/api/admin/trakt/disconnect", { method: "POST" });
+      const json = await readJson(response);
+      setMessage(JSON.stringify(json));
+      if (response.ok) window.location.reload();
+    } catch (error) {
+      setMessage(JSON.stringify({ error: error instanceof Error ? error.message : "Request failed" }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const sources = ["all", "hltb", "exophase", "trakt", "bgg", "tiyatrolar"] as const;
+  const traktAccount = trakt.connected ? `@${trakt.username ?? "unknown"}` : "—";
 
   return (
     <div className="admin-stack">
       <section>
         <div className="section-head">
+          <h2>Trakt</h2>
+        </div>
+        <div className="table-scroll">
+          <table className="ledger">
+            <thead>
+              <tr>
+                <th>Connection</th>
+                <th>Account</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <span className={trakt.connected ? "badge" : "badge badge-muted"}>
+                    {trakt.connected ? "connected" : "not connected"}
+                  </span>
+                </td>
+                <td className="mono">{traktAccount}</td>
+                <td>
+                  {trakt.configured && !trakt.connected ? (
+                    <a className="btn" href="/api/admin/trakt/login">
+                      Connect Trakt
+                    </a>
+                  ) : null}
+                  {trakt.connected ? (
+                    <button className="btn-quiet" type="button" disabled={busy} onClick={() => void disconnectTrakt()}>
+                      Disconnect
+                    </button>
+                  ) : null}
+                  {!trakt.configured && !trakt.connected ? <span className="meta">Unavailable</span> : null}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="meta" style={{ marginTop: "0.7rem" }}>
+          {trakt.connected ? `Connected as ${traktAccount}` : "Not connected"}
+        </p>
+        {trakt.secretMissing ? (
+          <p className="meta">TRAKT_CLIENT_SECRET is missing. Add it to the environment before connecting Trakt.</p>
+        ) : null}
+      </section>
+
+      <section>
+        <div className="section-head">
           <h2>Sync sources</h2>
         </div>
         <div className="table-scroll">
-        <table className="ledger">
-          <thead>
-            <tr>
-              <th>Source</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sources.map((source) => (
-              <tr key={source}>
-                <td className="mono">{source}</td>
-                <td>
-                  <button className="btn-quiet" type="button" disabled={busy} onClick={() => sync(source)}>
-                    Sync {source}
-                  </button>
-                </td>
+          <table className="ledger">
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Action</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {sources.map((source) => (
+                <tr key={source}>
+                  <td className="mono">{source}</td>
+                  <td>
+                    <button className="btn-quiet" type="button" disabled={busy} onClick={() => sync(source)}>
+                      Sync {source}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
 
@@ -221,32 +299,32 @@ export default function AdminPanel({ runs, items }: { runs: SyncRun[]; items: It
           <h2>Recent runs</h2>
         </div>
         <div className="table-scroll">
-        <table className="ledger">
-          <thead>
-            <tr>
-              <th>Source</th>
-              <th>Status</th>
-              <th>Saved</th>
-              <th>Finished</th>
-              <th>Message</th>
-            </tr>
-          </thead>
-          <tbody>
-            {runs.map((run) => (
-              <tr key={run.id}>
-                <td className="mono">{run.source}</td>
-                <td>
-                  <span className={run.status === "success" ? "badge" : "badge badge-muted"}>{run.status}</span>
-                </td>
-                <td className="mono">
-                  {run.itemsUpserted}/{run.itemsProcessed}
-                </td>
-                <td className="mono">{run.finishedAt ?? "—"}</td>
-                <td className="meta">{run.message ?? "—"}</td>
+          <table className="ledger">
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Status</th>
+                <th>Saved</th>
+                <th>Finished</th>
+                <th>Message</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {runs.map((run) => (
+                <tr key={run.id}>
+                  <td className="mono">{run.source}</td>
+                  <td>
+                    <span className={run.status === "success" ? "badge" : "badge badge-muted"}>{run.status}</span>
+                  </td>
+                  <td className="mono">
+                    {run.itemsUpserted}/{run.itemsProcessed}
+                  </td>
+                  <td className="mono">{run.finishedAt ?? "—"}</td>
+                  <td className="meta">{run.message ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
     </div>

@@ -24,6 +24,7 @@ export const config = {
   hltbUserId: () => env("HLTB_USER_ID", "82755"),
   exophasePlayerId: () => env("EXOPHASE_PLAYER_ID", "2157899"),
   traktClientId: () => env("TRAKT_CLIENT_ID"),
+  traktClientSecret: () => env("TRAKT_CLIENT_SECRET"),
   traktUsername: () => env("TRAKT_USERNAME", "erbilnas"),
   tmdbApiKey: () => env("TMDB_API_KEY"),
   bggUsername: () => env("BGG_USERNAME", "mentalmynx"),
@@ -43,6 +44,15 @@ export const config = {
 export function oauthCallbackUrl(requestUrl: URL): string {
   const base = config.configuredSiteUrl() ?? requestUrl.origin;
   return `${base}/api/auth/callback`;
+}
+
+export function traktOauthCallbackUrl(requestUrl?: URL): string {
+  const base = config.configuredSiteUrl() ?? requestUrl?.origin ?? config.siteUrl().replace(/\/+$/, "");
+  return `${base}/api/admin/trakt/callback`;
+}
+
+export function traktOauthConfigured(): boolean {
+  return Boolean(config.traktClientId() && config.traktClientSecret());
 }
 
 export function requestIsHttps(request: Request, url?: URL): boolean {

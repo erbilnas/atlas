@@ -7,12 +7,14 @@ vi.mock("../src/lib/http", async (importOriginal) => {
 
 import { retryWaitMs, sleep } from "../src/lib/http";
 import { syncTrakt, traktGetAllPages } from "../src/lib/connectors/trakt";
+import { deleteTraktTokens } from "../src/lib/oauth-tokens";
 import { getDb, schema } from "../src/db";
 
 describe("Trakt pagination", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.mocked(sleep).mockClear();
+    deleteTraktTokens();
   });
 
   it("follows X-Pagination-Page-Count across multiple pages", async () => {
@@ -99,6 +101,7 @@ describe("Trakt TMDB cover skip", () => {
     vi.unstubAllGlobals();
     delete process.env.TRAKT_CLIENT_ID;
     delete process.env.TMDB_API_KEY;
+    deleteTraktTokens();
   });
 
   function seedCover(status: "ready" | "failed" | "pending") {

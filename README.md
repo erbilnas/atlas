@@ -9,7 +9,7 @@ Atlas is a personal media hub for `atlas.erbilnas.com`. It aggregates games, boo
 | Games | HowLongToBeat | Library lists, playtime, ratings, covers |
 | Achievements | Exophase | Linked onto games by normalized title |
 | Books | Goodreads CSV | CLI import or admin upload |
-| Movies and TV | Trakt.tv + TMDB | Full library sync paginates at 100 items per page. Skipped when `TRAKT_CLIENT_ID` is missing |
+| Movies and TV | Trakt.tv + TMDB | Public sync is used until Trakt OAuth is connected. After `/admin` OAuth, Atlas reads the complete library from `/sync/*`. Skipped when `TRAKT_CLIENT_ID` is missing |
 | Board games | BoardGameGeek XML API2 | Skipped when `BGG_API_TOKEN` is missing |
 | Theater | tiyatrolar.com.tr | Public watched and watchlist pages. Admin HTML import is available if the live fetch is blocked |
 
@@ -83,7 +83,10 @@ The `redirect_uri` query value must be `https://atlas.erbilnas.com/api/auth/call
 Optional source credentials:
 
 - `TRAKT_CLIENT_ID` and `TMDB_API_KEY`
+- `TRAKT_CLIENT_SECRET` for Trakt OAuth. Register the callback URL `https://atlas.erbilnas.com/api/admin/trakt/callback` on the Trakt app, then connect from `/admin`.
 - `BGG_API_TOKEN`
+
+Trakt OAuth tokens are encrypted at rest in SQLite with AES-256-GCM. The public `/users/:username/*` endpoints remain the fallback until an admin connects Trakt.
 
 Public profile identifiers have defaults in `.env.example`.
 

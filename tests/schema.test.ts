@@ -20,6 +20,7 @@ describe("database schema and migrations", () => {
       "user_extensions",
       "cached_images",
       "sync_runs",
+      "oauth_tokens",
     ]) {
       expect(names).toContain(table);
     }
