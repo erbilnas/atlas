@@ -12,7 +12,23 @@ type SyncRun = {
 
 type ItemOption = { id: number; title: string; slug: string };
 
-export default function AdminPanel({ runs, items }: { runs: SyncRun[]; items: ItemOption[] }) {
+type TraktStatus = {
+  configured: boolean;
+  connected: boolean;
+  username: string | null;
+  expiresAt: string | null;
+  secretMissing: boolean;
+};
+
+export default function AdminPanel({
+  runs,
+  items,
+  trakt,
+}: {
+  runs: SyncRun[];
+  items: ItemOption[];
+  trakt: TraktStatus;
+}) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -62,8 +78,46 @@ export default function AdminPanel({ runs, items }: { runs: SyncRun[]; items: It
     setMessage(JSON.stringify(json));
   }
 
+  async function disconnectTrakt() {
+    setBusy(true);
+    setMessage("Disconnecting Trakt...");
+    const response = await fetch("/api/admin/trakt/disconnect", { method: "POST" });
+    const json = await response.json();
+    setBusy(false);
+    setMessage(JSON.stringify(json));
+    if (response.ok) window.location.reload();
+  }
+
   return (
     <div style={{ display: "grid", gap: "2rem" }}>
+      <section>
+        <h2 className="display" style={{ fontSize: "2rem" }}>
+          Trakt
+        </h2>
+        <p className="meta">
+          {trakt.connected
+            ? `Connected as @${trakt.username ?? "unknown"}`
+            : "Not connected"}
+        </p>
+        {trakt.secretMissing ? (
+          <p className="meta">
+            TRAKT_CLIENT_SECRET is missing. Add it to the environment before connecting Trakt.
+          </p>
+        ) : null}
+        <div className="toolbar">
+          {trakt.configured && !trakt.connected ? (
+            <a className="btn" href="/api/admin/trakt/login" style={{ display: "inline-block" }}>
+              Connect Trakt
+            </a>
+          ) : null}
+          {trakt.connected ? (
+            <button className="btn-quiet" type="button" disabled={busy} onClick={() => void disconnectTrakt()}>
+              Disconnect
+            </button>
+          ) : null}
+        </div>
+      </section>
+
       <section>
         <h2 className="display" style={{ fontSize: "2rem" }}>
           Sync

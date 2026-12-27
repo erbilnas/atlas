@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../../db";
 import { config } from "../config";
 import { fetchJson, retryWaitMs, sleep } from "../http";
+import { getValidTraktAccessToken } from "../oauth-tokens";
 import { clampRating, parseDate, yearFromDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
 import type { MediaStatus, MediaType } from "../../db/schema";
@@ -44,11 +45,12 @@ const TRAKT_PAGE_DELAY_MS = 150;
 const TRAKT_MAX_RETRIES = 5;
 const MAX_PAGES = 100;
 
-function traktHeaders(): HeadersInit {
+function traktHeaders(accessToken?: string | null): HeadersInit {
   return {
     "Content-Type": "application/json",
     "trakt-api-version": "2",
     "trakt-api-key": config.traktClientId(),
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
   };
 }
 
@@ -59,9 +61,9 @@ function traktPageUrl(path: string, page: number, limit: number): string {
   return url.toString();
 }
 
-async function traktFetch(url: string): Promise<Response> {
+async function traktFetch(url: string, accessToken?: string | null): Promise<Response> {
   for (let attempt = 0; attempt < TRAKT_MAX_RETRIES; attempt += 1) {
-    const response = await fetch(url, { headers: traktHeaders() });
+    const response = await fetch(url, { headers: traktHeaders(accessToken) });
     if (response.status !== 429) {
       if (!response.ok) {
         throw new Error(`Request failed (${response.status}) for ${url}`);
@@ -76,7 +78,7 @@ async function traktFetch(url: string): Promise<Response> {
   throw new Error(`Request failed (429) for ${url}`);
 }
 
-export async function traktGetAllPages<T>(path: string): Promise<T[]> {
+export async function traktGetAllPages<T>(path: string, accessToken?: string | null): Promise<T[]> {
   const items: T[] = [];
   let page = 1;
   let pageCount = 1;
@@ -86,7 +88,7 @@ export async function traktGetAllPages<T>(path: string): Promise<T[]> {
       console.warn(`Trakt pagination capped at ${MAX_PAGES} pages for ${path}`);
       break;
     }
-    const response = await traktFetch(traktPageUrl(path, page, TRAKT_PAGE_LIMIT));
+    const response = await traktFetch(traktPageUrl(path, page, TRAKT_PAGE_LIMIT), accessToken);
     const rows = (await response.json()) as T[];
     if (!Array.isArray(rows) || rows.length === 0) break;
     items.push(...rows);
@@ -255,13 +257,31 @@ export async function syncTrakt(): Promise<{ processed: number; upserted: number
   }
 
   const username = encodeURIComponent(config.traktUsername());
+  const accessToken = await getValidTraktAccessToken();
+  const paths = accessToken
+    ? {
+        watchedMovies: "/sync/watched/movies",
+        watchedShows: "/sync/watched/shows",
+        ratedMovies: "/sync/ratings/movies",
+        ratedShows: "/sync/ratings/shows",
+        watchMovies: "/sync/watchlist/movies",
+        watchShows: "/sync/watchlist/shows",
+      }
+    : {
+        watchedMovies: `/users/${username}/watched/movies`,
+        watchedShows: `/users/${username}/watched/shows`,
+        ratedMovies: `/users/${username}/ratings/movies`,
+        ratedShows: `/users/${username}/ratings/shows`,
+        watchMovies: `/users/${username}/watchlist/movies`,
+        watchShows: `/users/${username}/watchlist/shows`,
+      };
   const [watchedMovies, watchedShows, ratedMovies, ratedShows, watchMovies, watchShows] = await Promise.all([
-    traktGetAllPages<WatchedMovie>(`/users/${username}/watched/movies`),
-    traktGetAllPages<WatchedShow>(`/users/${username}/watched/shows`),
-    traktGetAllPages<RatedItem>(`/users/${username}/ratings/movies`),
-    traktGetAllPages<RatedItem>(`/users/${username}/ratings/shows`),
-    traktGetAllPages<WatchlistItem>(`/users/${username}/watchlist/movies`),
-    traktGetAllPages<WatchlistItem>(`/users/${username}/watchlist/shows`),
+    traktGetAllPages<WatchedMovie>(paths.watchedMovies, accessToken),
+    traktGetAllPages<WatchedShow>(paths.watchedShows, accessToken),
+    traktGetAllPages<RatedItem>(paths.ratedMovies, accessToken),
+    traktGetAllPages<RatedItem>(paths.ratedShows, accessToken),
+    traktGetAllPages<WatchlistItem>(paths.watchMovies, accessToken),
+    traktGetAllPages<WatchlistItem>(paths.watchShows, accessToken),
   ]);
 
   const items = mergeWatchlist(

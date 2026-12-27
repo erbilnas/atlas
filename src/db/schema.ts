@@ -138,3 +138,13 @@ export const syncRuns = sqliteTable("sync_runs", {
   startedAt: text("started_at").notNull(),
   finishedAt: text("finished_at"),
 });
+
+export const oauthTokens = sqliteTable("oauth_tokens", {
+  provider: text("provider").primaryKey(),
+  ciphertext: text("ciphertext").notNull(),
+  iv: text("iv").notNull(),
+  tag: text("tag").notNull(),
+  username: text("username"),
+  expiresAt: text("expires_at"),
+  updatedAt: text("updated_at").notNull(),
+});

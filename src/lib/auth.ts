@@ -44,6 +44,41 @@ export function clearOauthStateCookie(secure = false): string {
   return `atlas_oauth_state=; ${cookieSuffix(secure)}; Max-Age=0`;
 }
 
+export function createTraktStateCookie(state: string, secure = false): string {
+  return `atlas_trakt_state=${state}; ${cookieSuffix(secure)}; Max-Age=600`;
+}
+
+export function clearTraktStateCookie(secure = false): string {
+  return `atlas_trakt_state=; ${cookieSuffix(secure)}; Max-Age=0`;
+}
+
+export function createTraktPkceCookie(verifier: string, secure = false): string {
+  return `atlas_trakt_pkce=${verifier}; ${cookieSuffix(secure)}; Max-Age=600`;
+}
+
+export function clearTraktPkceCookie(secure = false): string {
+  return `atlas_trakt_pkce=; ${cookieSuffix(secure)}; Max-Age=0`;
+}
+
+export function readCookie(cookieHeader: string | null, name: string): string | null {
+  if (!cookieHeader) return null;
+  const prefix = `${name}=`;
+  return (
+    cookieHeader
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(prefix))
+      ?.slice(prefix.length) ?? null
+  );
+}
+
+export function timingSafeEqualString(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
 export function readSession(cookieHeader: string | null): SessionUser | null {
   if (!cookieHeader || !config.sessionSecret()) return null;
   const token = cookieHeader

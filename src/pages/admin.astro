@@ -4,6 +4,8 @@ import AdminPanel from "../components/AdminPanel";
 import { readSession } from "../lib/auth";
 import { getDb, schema } from "../db";
 import { latestSyncRuns } from "../lib/sync";
+import { config } from "../lib/config";
+import { getTraktConnectionStatus } from "../lib/oauth-tokens";
 
 const session = readSession(Astro.request.headers.get("cookie"));
 const items = session
@@ -13,6 +15,8 @@ const items = session
       .all()
   : [];
 const runs = session ? latestSyncRuns() : [];
+const traktStatus = session ? getTraktConnectionStatus() : null;
+const traktBanner = Astro.url.searchParams.get("trakt");
 ---
 
 <Base title="Admin" current="/admin">
@@ -21,7 +25,20 @@ const runs = session ? latestSyncRuns() : [];
     session ? (
       <>
         <p class="meta">Signed in as {session.login}. <a href="/api/auth/logout" style="text-decoration:underline;">Log out</a></p>
-        <AdminPanel client:load runs={runs} items={items} />
+        {traktBanner === "connected" ? <p class="meta">Trakt connected. Sync movies and TV to pull the full library.</p> : null}
+        {traktBanner === "error" ? <p class="meta">Trakt connection failed. Try connecting again.</p> : null}
+        <AdminPanel
+          client:load
+          runs={runs}
+          items={items}
+          trakt={{
+            configured: Boolean(traktStatus?.configured),
+            connected: Boolean(traktStatus?.connected),
+            username: traktStatus?.username ?? null,
+            expiresAt: traktStatus?.expiresAt ?? null,
+            secretMissing: !config.traktClientSecret(),
+          }}
+        />
       </>
     ) : (
       <p class="meta">

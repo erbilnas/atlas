@@ -5,6 +5,7 @@ interface ImportMetaEnv {
   readonly HLTB_USER_ID?: string;
   readonly EXOPHASE_PLAYER_ID?: string;
   readonly TRAKT_CLIENT_ID?: string;
+  readonly TRAKT_CLIENT_SECRET?: string;
   readonly TRAKT_USERNAME?: string;
   readonly TMDB_API_KEY?: string;
   readonly BGG_USERNAME?: string;
