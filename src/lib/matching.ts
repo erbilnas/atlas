@@ -346,3 +346,42 @@ export function linkAchievementsToGames(): number {
 
   return rebuild();
 }
+
+export function linkSteamLibraryToGames(): number {
+  const db = getDb();
+  const games = db
+    .select({
+      id: schema.mediaItems.id,
+      title: schema.mediaItems.title,
+      normalizedTitle: schema.mediaItems.normalizedTitle,
+      releaseYear: schema.mediaItems.releaseYear,
+    })
+    .from(schema.mediaItems)
+    .where(eq(schema.mediaItems.mediaType, "game"))
+    .all()
+    .map((game) => ({
+      ...game,
+      normalizedTitle: normalizeTitle(game.title),
+    }));
+
+  const library = db.select().from(schema.steamLibrary).all();
+  const index = indexGames(games);
+
+  const rebuild = getSqlite().transaction(() => {
+    let linked = 0;
+    for (const row of library) {
+      const match = matchAgainstIndex(row.name, index);
+      db.update(schema.steamLibrary)
+        .set({
+          mediaItemId: match?.mediaItemId ?? null,
+          matchConfidence: match?.confidence ?? null,
+        })
+        .where(eq(schema.steamLibrary.appId, row.appId))
+        .run();
+      if (match) linked += 1;
+    }
+    return linked;
+  });
+
+  return rebuild();
+}

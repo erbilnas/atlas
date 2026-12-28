@@ -149,3 +149,43 @@ export const oauthTokens = sqliteTable("oauth_tokens", {
   expiresAt: text("expires_at"),
   updatedAt: text("updated_at").notNull(),
 });
+
+export const steamLibrary = sqliteTable("steam_library", {
+  appId: integer("app_id").primaryKey(),
+  name: text("name").notNull(),
+  playtimeMinutes: integer("playtime_minutes").notNull().default(0),
+  playtime2WeeksMinutes: integer("playtime_2weeks_minutes"),
+  lastPlayedAt: text("last_played_at"),
+  coverImageId: integer("cover_image_id").references(() => cachedImages.id, { onDelete: "set null" }),
+  mediaItemId: integer("media_item_id").references(() => mediaItems.id, { onDelete: "set null" }),
+  matchConfidence: integer("match_confidence"),
+  headerImageUrl: text("header_image_url"),
+  storeUrl: text("store_url"),
+  rawJson: text("raw_json"),
+  syncedAt: text("synced_at").notNull(),
+});
+
+export const steamWishlist = sqliteTable("steam_wishlist", {
+  appId: integer("app_id").primaryKey(),
+  name: text("name").notNull(),
+  priority: integer("priority"),
+  addedAt: text("added_at"),
+  comingSoon: integer("coming_soon", { mode: "boolean" }).notNull().default(false),
+  releaseAt: text("release_at"),
+  releaseLabel: text("release_label"),
+  releaseSort: integer("release_sort"),
+  coverImageId: integer("cover_image_id").references(() => cachedImages.id, { onDelete: "set null" }),
+  headerImageUrl: text("header_image_url"),
+  storeUrl: text("store_url"),
+  rawJson: text("raw_json"),
+  syncedAt: text("synced_at").notNull(),
+});
+
+export const schedulerState = sqliteTable("scheduler_state", {
+  id: text("id").primaryKey(),
+  lastStartedAt: text("last_started_at"),
+  lastFinishedAt: text("last_finished_at"),
+  lastStatus: text("last_status"),
+  lastMessage: text("last_message"),
+  nextRunAt: text("next_run_at"),
+});

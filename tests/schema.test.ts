@@ -21,6 +21,9 @@ describe("database schema and migrations", () => {
       "cached_images",
       "sync_runs",
       "oauth_tokens",
+      "steam_library",
+      "steam_wishlist",
+      "scheduler_state",
     ]) {
       expect(names).toContain(table);
     }

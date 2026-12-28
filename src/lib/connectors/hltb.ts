@@ -1,7 +1,7 @@
 import { config } from "../config";
 import { compactDetails, emptyDetails, serializeDetails } from "../details";
 import { chromeFetch } from "../http";
-import { linkAchievementsToGames } from "../matching";
+import { linkAchievementsToGames, linkSteamLibraryToGames } from "../matching";
 import { clampRating, parseDate, secondsToMinutes, yearFromDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
 import { plainText } from "../text";
@@ -211,5 +211,6 @@ export async function syncHltb(): Promise<{ processed: number; upserted: number 
   }
 
   linkAchievementsToGames();
+  linkSteamLibraryToGames();
   return { processed, upserted };
 }

@@ -6,6 +6,7 @@ import { getDb, schema } from "../db";
 import { latestSyncRuns } from "../lib/sync";
 import { config } from "../lib/config";
 import { getTraktConnectionStatus } from "../lib/oauth-tokens";
+import { getSchedulerStatus } from "../lib/scheduler";
 
 const session = readSession(Astro.request.headers.get("cookie"));
 const items = session
@@ -16,6 +17,7 @@ const items = session
   : [];
 const runs = session ? latestSyncRuns() : [];
 const traktStatus = session ? getTraktConnectionStatus() : null;
+const schedule = session ? getSchedulerStatus() : null;
 const traktBanner = Astro.url.searchParams.get("trakt");
 ---
 
@@ -48,6 +50,16 @@ const traktBanner = Astro.url.searchParams.get("trakt");
             username: traktStatus?.username ?? null,
             expiresAt: traktStatus?.expiresAt ?? null,
             secretMissing: !config.traktClientSecret(),
+          }}
+          schedule={{
+            enabled: Boolean(schedule?.enabled),
+            intervalHours: schedule?.intervalHours ?? 24,
+            running: Boolean(schedule?.running),
+            lastFinishedAt: schedule?.lastFinishedAt ?? null,
+            lastStatus: schedule?.lastStatus ?? null,
+            lastMessage: schedule?.lastMessage ?? null,
+            nextRunAt: schedule?.nextRunAt ?? null,
+            sources: schedule?.sources ?? [],
           }}
         />
       </>

@@ -96,6 +96,8 @@ export function sourceLabel(source: string): string {
       return "BoardGameGeek";
     case "tiyatrolar":
       return "tiyatrolar.com.tr";
+    case "steam":
+      return "Steam";
     case "manual":
       return "Manual";
     default:

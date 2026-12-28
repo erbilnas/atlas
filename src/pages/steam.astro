@@ -1,0 +1,229 @@
+---
+import Base from "../layouts/Base.astro";
+import { coverUrl, latestSyncAt } from "../lib/queries";
+import { formatMinutes, formatStamp } from "../lib/labels";
+import { getSteamPage } from "../lib/steam";
+
+const libraryPage = Number(Astro.url.searchParams.get("library") ?? "1");
+const wishlistPage = Number(Astro.url.searchParams.get("wishlist") ?? "1");
+const steam = getSteamPage(libraryPage, wishlistPage);
+const lastSync = formatStamp(latestSyncAt(["steam"])) ?? "never";
+const playtime = formatMinutes(steam.totalPlaytimeMinutes) ?? "0 min";
+
+function libraryHref(page: number) {
+  const params = new URLSearchParams();
+  if (page > 1) params.set("library", String(page));
+  if (steam.wishlistPage > 1) params.set("wishlist", String(steam.wishlistPage));
+  const query = params.toString();
+  return query ? `/steam?${query}` : "/steam";
+}
+
+function wishlistHref(page: number) {
+  const params = new URLSearchParams();
+  if (steam.libraryPage > 1) params.set("library", String(steam.libraryPage));
+  if (page > 1) params.set("wishlist", String(page));
+  const query = params.toString();
+  return query ? `/steam?${query}` : "/steam";
+}
+
+function playtimeLabel(minutes: number) {
+  return formatMinutes(minutes) ?? "Unplayed";
+}
+---
+
+<Base title="Steam" current="/steam">
+  <header class="catalog-head">
+    <p class="kicker">STEAM</p>
+    <h1 class="display">Steam</h1>
+    <p class="meta">
+      {String(steam.ownedCount).padStart(2, "0")} owned · {String(steam.wishlistCount).padStart(2, "0")} wishlist · last sync {lastSync}
+    </p>
+  </header>
+
+  {
+    steam.ownedCount === 0 && steam.wishlistCount === 0 ? (
+      <p class="empty-note meta">No Steam titles indexed yet.</p>
+    ) : (
+      <>
+        <section class="dash-stats" aria-label="Steam library totals">
+          <div>
+            <span class="mono meta">Owned</span>
+            <strong>{steam.ownedCount}</strong>
+          </div>
+          <div>
+            <span class="mono meta">Playtime</span>
+            <strong>{playtime}</strong>
+          </div>
+          <div>
+            <span class="mono meta">Wishlist</span>
+            <strong>{steam.wishlistCount}</strong>
+          </div>
+        </section>
+
+        {
+          steam.ownedCount === 0 ? (
+            <p class="empty-note meta">No owned Steam games indexed yet.</p>
+          ) : (
+            <>
+              <section>
+                <div class="section-head">
+                  <h2>Most played</h2>
+                </div>
+                {
+                  steam.mostPlayed.length === 0 ? (
+                    <p class="meta">No recorded playtime yet.</p>
+                  ) : (
+                    <ol class="steam-rank">
+                      {steam.mostPlayed.map((game) => (
+                        <li>
+                          <a href={game.slug ? `/item/${game.slug}` : (game.storeUrl ?? "#")}>
+                            <img src={coverUrl(game.coverImageId, 200)} alt="" />
+                            <span>
+                              <strong>{game.name}</strong>
+                              <span class="mono meta">{playtimeLabel(game.playtimeMinutes)}</span>
+                            </span>
+                          </a>
+                        </li>
+                      ))}
+                    </ol>
+                  )
+                }
+              </section>
+
+              <section>
+                <div class="section-head">
+                  <h2>Recently played</h2>
+                </div>
+                {
+                  steam.recentlyPlayed.length === 0 ? (
+                    <p class="meta">No recent Steam sessions recorded.</p>
+                  ) : (
+                    <ol class="steam-rank">
+                      {steam.recentlyPlayed.map((game) => (
+                        <li>
+                          <a href={game.slug ? `/item/${game.slug}` : (game.storeUrl ?? "#")}>
+                            <img src={coverUrl(game.coverImageId, 200)} alt="" />
+                            <span>
+                              <strong>{game.name}</strong>
+                              <span class="mono meta">{game.lastPlayedAt?.slice(0, 10) ?? "Unknown date"}</span>
+                            </span>
+                          </a>
+                        </li>
+                      ))}
+                    </ol>
+                  )
+                }
+              </section>
+
+              <section>
+                <div class="section-head">
+                  <h2>Library</h2>
+                  <span class="mono meta">
+                    Page {steam.libraryPage} of {steam.libraryPages}
+                  </span>
+                </div>
+                <div class="table-scroll">
+                  <table class="ledger">
+                    <thead>
+                      <tr>
+                        <th>Game</th>
+                        <th>Playtime</th>
+                        <th>Last played</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {steam.library.map((game) => (
+                        <tr>
+                          <td>
+                            <a class="steam-title" href={game.slug ? `/item/${game.slug}` : (game.storeUrl ?? "#")}>
+                              <img src={coverUrl(game.coverImageId, 200)} alt="" />
+                              {game.name}
+                            </a>
+                          </td>
+                          <td class="mono">{playtimeLabel(game.playtimeMinutes)}</td>
+                          <td class="mono">{game.lastPlayedAt?.slice(0, 10) ?? "Never"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {
+                  steam.libraryPages > 1 ? (
+                    <nav class="steam-pager" aria-label="Library pages">
+                      {steam.libraryPage > 1 ? <a href={libraryHref(steam.libraryPage - 1)}>Previous</a> : <span class="meta">Previous</span>}
+                      {steam.libraryPage < steam.libraryPages ? (
+                        <a href={libraryHref(steam.libraryPage + 1)}>Next</a>
+                      ) : (
+                        <span class="meta">Next</span>
+                      )}
+                    </nav>
+                  ) : null
+                }
+              </section>
+            </>
+          )
+        }
+
+        <section>
+          <div class="section-head">
+            <h2>Wishlist</h2>
+            <span class="mono meta">
+              Page {steam.wishlistPage} of {steam.wishlistPages}
+            </span>
+          </div>
+          {
+            steam.wishlistCount === 0 ? (
+              <p class="empty-note meta">No wishlist titles indexed yet.</p>
+            ) : (
+              <>
+                <div class="table-scroll">
+                  <table class="ledger">
+                    <thead>
+                      <tr>
+                        <th>Game</th>
+                        <th>Release</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {steam.wishlist.map((game) => (
+                        <tr class={game.upcoming ? "steam-upcoming" : undefined}>
+                          <td>
+                            <a class="steam-title" href={game.storeUrl ?? "#"}>
+                              <img src={coverUrl(game.coverImageId, 200)} alt="" />
+                              {game.name}
+                            </a>
+                          </td>
+                          <td class="mono steam-release">
+                            {game.upcoming ? <span class="badge badge-accent">Upcoming</span> : null}
+                            {game.upcoming ? " " : ""}
+                            {game.releaseLabel ?? "Release date unknown"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {
+                  steam.wishlistPages > 1 ? (
+                    <nav class="steam-pager" aria-label="Wishlist pages">
+                      {steam.wishlistPage > 1 ? (
+                        <a href={wishlistHref(steam.wishlistPage - 1)}>Previous</a>
+                      ) : (
+                        <span class="meta">Previous</span>
+                      )}
+                      {steam.wishlistPage < steam.wishlistPages ? (
+                        <a href={wishlistHref(steam.wishlistPage + 1)}>Next</a>
+                      ) : (
+                        <span class="meta">Next</span>
+                      )}
+                    </nav>
+                  ) : null
+                }
+              </>
+            )
+          }
+        </section>
+      </>
+    )
+  }
+</Base>

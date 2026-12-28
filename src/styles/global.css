@@ -169,6 +169,27 @@ textarea {
   padding-bottom: 0.45rem;
 }
 
+.nav-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.05rem;
+  padding: 0 0 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+.nav-secondary a {
+  color: var(--ink-muted);
+  padding: 0.15rem 0 0.3rem;
+}
+
+.nav-secondary a[aria-current="page"] {
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 .nav-admin[aria-current="page"] {
   color: var(--ink);
   box-shadow: inset 0 -2px 0 var(--accent);
@@ -806,6 +827,74 @@ textarea {
   padding: 1.2rem 0 2.5rem;
 }
 
+.steam-rank {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.steam-rank a,
+.steam-title {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.steam-title {
+  grid-template-columns: 2.2rem minmax(0, 1fr);
+}
+
+.steam-rank img,
+.steam-title img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border: 1px solid var(--rule);
+  background: var(--paper-subtle);
+}
+
+.steam-rank strong {
+  display: block;
+  font-size: 0.92rem;
+}
+
+.steam-upcoming td {
+  background: var(--paper-subtle);
+}
+
+.steam-release {
+  white-space: nowrap;
+  width: 1%;
+}
+
+.steam-pager {
+  display: flex;
+  gap: 1rem;
+  margin: 0.85rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.steam-pager a,
+.steam-pager span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.45rem 0.15rem;
+}
+
+.steam-pager a {
+  text-decoration: underline;
+}
+
+.steam-item-playtime {
+  margin: 0 0 1rem;
+}
+
 .login-sheet {
   max-width: 32rem;
   margin: 2rem 0 3rem;
@@ -840,7 +929,8 @@ textarea {
   }
 
   .nav-links,
-  .nav-admin {
+  .nav-admin,
+  .nav-secondary {
     display: none;
   }
 

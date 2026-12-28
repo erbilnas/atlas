@@ -12,6 +12,7 @@ Atlas is a personal media hub for `atlas.erbilnas.com`. It aggregates games, boo
 | Movies and TV shows | Trakt.tv + TMDB | Public sync is used until Trakt OAuth is connected. After `/admin` OAuth, Atlas reads the complete library from `/sync/*`. Watched TV shows use `extended=full,progress` so season and episode progress can mark unfinished series as in progress. Cast, crew, and full season catalogs hydrate when an item page opens, with a short timeout, in-flight deduplication, and a global rate limit. A small post-sync backfill fills in-progress TV shows first. Hydrated season data is kept across syncs unless `last_watched_at`, `last_updated_at`, or `aired_episodes` changes. Skipped when `TRAKT_CLIENT_ID` is missing |
 | Board games | BoardGameGeek XML API2 | Skipped when `BGG_API_TOKEN` is missing |
 | Theater | tiyatrolar.com.tr | Public watched and watchlist pages. Admin HTML import is available if the live fetch is blocked |
+| Steam | Steam Web API | Owned library, wishlist, and store metadata live in separate Steam tables. Owned games link to HowLongToBeat items by title when the match is unique. Wishlist and store browse work without a key. Owned library needs `STEAM_API_KEY` |
 
 Local notes, tags, extra playtime, custom dates, and favorites live in `user_extensions`. Sync jobs never overwrite or delete those rows.
 
@@ -88,10 +89,20 @@ Optional source credentials:
 - `TRAKT_CLIENT_ID` and `TMDB_API_KEY`
 - `TRAKT_CLIENT_SECRET` for Trakt OAuth. Register the callback URL `https://atlas.erbilnas.com/api/admin/trakt/callback` on the Trakt app, then connect from `/admin`.
 - `BGG_API_TOKEN`
+- `STEAM_API_KEY` for the owned Steam library. `STEAM_ID` defaults to `76561198056922244`. Wishlist and store metadata still sync without a key.
 
 Trakt OAuth tokens are encrypted at rest in SQLite with AES-256-GCM. The public `/users/:username/*` endpoints remain the fallback until an admin connects Trakt.
 
 Public profile identifiers have defaults in `.env.example`.
+
+### Daily sync
+
+The standalone server runs one scheduled sync inside the app process. Defaults are HowLongToBeat, Trakt, and Steam. BoardGameGeek is included only when `BGG_API_TOKEN` is set. Goodreads stays CSV-only. Exophase and tiyatrolar stay manual because those hosts return 403 from the server.
+
+- `ATLAS_SYNC_SCHEDULE` defaults to on. Set `off`, `false`, or `0` to disable the timer.
+- `ATLAS_SYNC_INTERVAL_HOURS` defaults to `24`.
+
+The next run is based on the last recorded scheduled finish time, so a container restart does not start another sync immediately. Admin shows the schedule. The public overview still shows a single last-sync date.
 
 ## Docker
 

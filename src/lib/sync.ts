@@ -5,11 +5,12 @@ import { syncBgg } from "./connectors/bgg";
 import { syncExophase } from "./connectors/exophase";
 import { importGoodreadsCsv } from "./connectors/goodreads";
 import { syncHltb } from "./connectors/hltb";
+import { syncSteam } from "./connectors/steam";
 import { syncTiyatrolar } from "./connectors/tiyatrolar";
 import { syncTrakt } from "./connectors/trakt";
 import { nowIso } from "./normalize";
 
-export const syncSources = ["hltb", "exophase", "trakt", "goodreads", "bgg", "tiyatrolar"] as const;
+export const syncSources = ["hltb", "exophase", "trakt", "goodreads", "bgg", "tiyatrolar", "steam"] as const;
 export type SyncSource = (typeof syncSources)[number];
 
 type SyncResult = {
@@ -18,6 +19,24 @@ type SyncResult = {
   skipped?: boolean;
   message?: string;
 };
+
+let syncChain: Promise<unknown> = Promise.resolve();
+
+export function withSyncLock<T>(work: () => Promise<T>): Promise<T> {
+  const run = syncChain.then(work, work);
+  syncChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+export function dailySyncSources(flags: { steam: boolean; bgg: boolean }): SyncSource[] {
+  const sources: SyncSource[] = ["hltb", "trakt"];
+  if (flags.steam) sources.push("steam");
+  if (flags.bgg) sources.push("bgg");
+  return sources;
+}
 
 async function runSource(source: SyncSource, goodreadsCsv?: string): Promise<SyncResult> {
   switch (source) {
@@ -31,6 +50,8 @@ async function runSource(source: SyncSource, goodreadsCsv?: string): Promise<Syn
       return syncBgg();
     case "tiyatrolar":
       return syncTiyatrolar();
+    case "steam":
+      return syncSteam();
     case "goodreads":
       if (!goodreadsCsv) {
         return {
@@ -48,23 +69,34 @@ async function runSource(source: SyncSource, goodreadsCsv?: string): Promise<Syn
   }
 }
 
-export async function runSync(source: SyncSource, goodreadsCsv?: string): Promise<{
+async function runSyncUnlocked(source: SyncSource, goodreadsCsv?: string) {
+  return runRecordedJob(source, () => runSource(source, goodreadsCsv));
+}
+
+export async function runSync(
+  source: SyncSource,
+  goodreadsCsv?: string,
+  options?: { locked?: boolean },
+): Promise<{
   id: number;
   status: SyncStatus;
   processed: number;
   upserted: number;
   message: string | null;
 }> {
-  return runRecordedJob(source, () => runSource(source, goodreadsCsv));
+  if (options?.locked) return runSyncUnlocked(source, goodreadsCsv);
+  return withSyncLock(() => runSyncUnlocked(source, goodreadsCsv));
 }
 
 export async function runAllSyncs(): Promise<Array<Awaited<ReturnType<typeof runSync>>>> {
-  const results = [];
-  for (const source of syncSources) {
-    if (source === "goodreads") continue;
-    results.push(await runSync(source));
-  }
-  return results;
+  return withSyncLock(async () => {
+    const results = [];
+    for (const source of syncSources) {
+      if (source === "goodreads") continue;
+      results.push(await runSyncUnlocked(source));
+    }
+    return results;
+  });
 }
 
 export async function runRecordedJob(

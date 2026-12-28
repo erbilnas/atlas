@@ -20,14 +20,27 @@ type TraktStatus = {
   secretMissing: boolean;
 };
 
+type ScheduleStatus = {
+  enabled: boolean;
+  intervalHours: number;
+  running: boolean;
+  lastFinishedAt: string | null;
+  lastStatus: string | null;
+  lastMessage: string | null;
+  nextRunAt: string | null;
+  sources: string[];
+};
+
 export default function AdminPanel({
   runs,
   items,
   trakt,
+  schedule,
 }: {
   runs: SyncRun[];
   items: ItemOption[];
   trakt: TraktStatus;
+  schedule: ScheduleStatus;
 }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -145,7 +158,7 @@ export default function AdminPanel({
     }
   }
 
-  const sources = ["all", "hltb", "exophase", "trakt", "bgg", "tiyatrolar"] as const;
+  const sources = ["all", "hltb", "exophase", "trakt", "bgg", "tiyatrolar", "steam"] as const;
   const traktAccount = trakt.connected ? `@${trakt.username ?? "unknown"}` : "—";
 
   return (
@@ -194,6 +207,40 @@ export default function AdminPanel({
         {trakt.secretMissing ? (
           <p className="meta">TRAKT_CLIENT_SECRET is missing. Add it to the environment before connecting Trakt.</p>
         ) : null}
+      </section>
+
+      <section>
+        <div className="section-head">
+          <h2>Daily schedule</h2>
+        </div>
+        <div className="table-scroll">
+          <table className="ledger">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Interval</th>
+                <th>Last run</th>
+                <th>Next run</th>
+                <th>Sources</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <span className={schedule.enabled ? "badge" : "badge badge-muted"}>
+                    {schedule.running ? "running" : schedule.enabled ? "enabled" : "off"}
+                  </span>
+                  {schedule.lastStatus ? <span className="meta"> {schedule.lastStatus}</span> : null}
+                </td>
+                <td className="mono">{schedule.intervalHours} h</td>
+                <td className="mono">{schedule.lastFinishedAt ?? "never"}</td>
+                <td className="mono">{schedule.enabled ? (schedule.nextRunAt ?? "pending") : "off"}</td>
+                <td className="mono">{schedule.sources.join(", ")}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        {schedule.lastMessage ? <p className="meta" style={{ marginTop: "0.7rem" }}>{schedule.lastMessage}</p> : null}
       </section>
 
       <section>
