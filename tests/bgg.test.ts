@@ -9,6 +9,7 @@ vi.mock("../src/lib/http", async (importOriginal) => {
 
 import { getDb, schema } from "../src/db";
 import {
+  BGG_PLAYS_PAGE_DELAY_MS,
   bggCollectionStatus,
   fetchBggPlays,
   latestBggPlayDate,
@@ -62,7 +63,13 @@ describe("BGG status mapping", () => {
     expect(bggCollectionStatus({ playCount: 0, own: false, wishlist: false, wantToBuy: false, want: true, wantToPlay: false, preordered: false, prevOwned: false })).toBe("watchlist");
     expect(bggCollectionStatus({ playCount: 0, own: false, wishlist: false, wantToBuy: false, want: false, wantToPlay: false, preordered: true, prevOwned: false })).toBe("watchlist");
     expect(bggCollectionStatus({ playCount: 0, own: false, wishlist: false, wantToBuy: false, want: false, wantToPlay: false, preordered: false, prevOwned: true })).toBe("retired");
+    expect(bggCollectionStatus({ playCount: 0, own: false, wishlist: false, wantToBuy: false, want: false, wantToPlay: false, preordered: false, prevOwned: false })).toBe("retired");
     expect(bggCollectionStatus({ playCount: 3, own: false, wishlist: false, wantToBuy: true, want: false, wantToPlay: false, preordered: false, prevOwned: false })).toBe("completed");
+  });
+
+  it("maps a rated-only collection row with no status flags to retired", () => {
+    const games = parseBggCollection(collectionXml([collectionItem({ id: "42", title: "Rated Only" })]));
+    expect(games[0]?.status).toBe("retired");
   });
 
   it("parses live-style own and wanttobuy collection rows", () => {
@@ -187,8 +194,10 @@ describe("BGG sync", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await syncBgg();
+    expect(result.processed).toBe(3);
     expect(result.upserted).toBe(3);
     expect(sleep).toHaveBeenCalled();
+    expect(sleep).toHaveBeenCalledWith(BGG_PLAYS_PAGE_DELAY_MS);
     expect(fetchMock.mock.calls.some((call) => String(call[0]).includes("page=2"))).toBe(true);
 
     const db = getDb();
@@ -222,10 +231,65 @@ describe("BGG sync", () => {
     vi.stubGlobal("fetch", fetchMock);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
-    const plays = await fetchBggPlays("mentalmynx", "test-bgg-token");
+    const plays = await fetchBggPlays("mentalmynx", "test-bgg-token", 0);
     expect(plays).toHaveLength(5_000);
     expect(fetchMock).toHaveBeenCalledTimes(50);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("capped at 50 pages"));
     warn.mockRestore();
+  });
+
+  it("waits between plays pages and can skip the delay in tests", async () => {
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const page = new URL(String(input)).searchParams.get("page");
+      if (page === "1") {
+        return new Response(
+          playsXml(
+            Array.from({ length: 100 }, (_, index) =>
+              playXml({ id: String(index + 1), objectId: "13", name: "Catan", date: "2024-01-01" }),
+            ),
+            101,
+            1,
+          ),
+          { status: 200 },
+        );
+      }
+      return new Response(playsXml([playXml({ id: "101", objectId: "13", name: "Catan", date: "2024-01-02" })], 101, 2), {
+        status: 200,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchBggPlays("mentalmynx", "test-bgg-token");
+    expect(sleep).toHaveBeenCalledWith(BGG_PLAYS_PAGE_DELAY_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    vi.mocked(sleep).mockClear();
+    fetchMock.mockClear();
+    await fetchBggPlays("mentalmynx", "test-bgg-token", 0);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries HTTP 429 and 503 using Retry-After", async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response("", { status: 429, headers: { "Retry-After": "2" } });
+      }
+      if (calls === 2) {
+        return new Response("", { status: 503, headers: { "Retry-After": "3" } });
+      }
+      return new Response(playsXml([playXml({ id: "1", objectId: "13", name: "Catan", date: "2024-01-01" })], 1, 1), {
+        status: 200,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const plays = await fetchBggPlays("mentalmynx", "test-bgg-token", 0);
+    expect(plays).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sleep).toHaveBeenCalledWith(2000);
+    expect(sleep).toHaveBeenCalledWith(3000);
   });
 });

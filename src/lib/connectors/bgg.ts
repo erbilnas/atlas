@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
 import { config } from "../config";
 import { compactDetails, emptyDetails, serializeDetails } from "../details";
-import { sleep } from "../http";
+import { retryWaitMs, sleep } from "../http";
 import { clampRating, parseDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
 import type { MediaStatus } from "../../db/schema";
@@ -51,6 +51,8 @@ export type BggCollectionFlags = {
 
 const BGG_PLAYS_PAGE_SIZE = 100;
 const BGG_PLAYS_PAGE_CAP = 50;
+export const BGG_PLAYS_PAGE_DELAY_MS = 1500;
+const BGG_RETRY_STATUSES = new Set([202, 429, 503]);
 
 async function fetchBggXml(url: string, token: string): Promise<string> {
   for (let attempt = 0; attempt < 6; attempt += 1) {
@@ -60,8 +62,12 @@ async function fetchBggXml(url: string, token: string): Promise<string> {
         Accept: "application/xml,text/xml",
       },
     });
-    if (response.status === 202) {
-      await sleep(1000 * (attempt + 1));
+    if (BGG_RETRY_STATUSES.has(response.status)) {
+      if (attempt === 5) break;
+      const fallbackMs = 1000 * (attempt + 1);
+      const waitMs =
+        response.status === 202 ? fallbackMs : retryWaitMs(response.headers.get("retry-after"), fallbackMs);
+      await sleep(waitMs);
       continue;
     }
     if (!response.ok) {
@@ -69,7 +75,7 @@ async function fetchBggXml(url: string, token: string): Promise<string> {
     }
     return response.text();
   }
-  throw new Error(`BGG request stayed queued for ${url}`);
+  throw new Error(`BGG request stayed queued or rate-limited for ${url}`);
 }
 
 function statusFlag(value: string | undefined): boolean {
@@ -82,8 +88,7 @@ export function bggCollectionStatus(flags: BggCollectionFlags): MediaStatus {
   if (flags.wishlist || flags.wantToBuy || flags.want || flags.wantToPlay || flags.preordered) {
     return "watchlist";
   }
-  if (flags.prevOwned) return "retired";
-  return "watchlist";
+  return "retired";
 }
 
 export function latestBggPlayDate(plays: ParsedBggPlay[]): string | null {
@@ -170,7 +175,11 @@ export function parseBggPlaysPage(xml: string): ParsedBggPlaysPage {
   };
 }
 
-export async function fetchBggPlays(username: string, token: string): Promise<ParsedBggPlay[]> {
+export async function fetchBggPlays(
+  username: string,
+  token: string,
+  pageDelayMs = BGG_PLAYS_PAGE_DELAY_MS,
+): Promise<ParsedBggPlay[]> {
   const plays: ParsedBggPlay[] = [];
   for (let page = 1; page <= BGG_PLAYS_PAGE_CAP; page += 1) {
     const xml = await fetchBggXml(
@@ -184,7 +193,9 @@ export async function fetchBggPlays(username: string, token: string): Promise<Pa
     if (parsed.total == null && parsed.plays.length < BGG_PLAYS_PAGE_SIZE) break;
     if (page === BGG_PLAYS_PAGE_CAP) {
       console.warn(`BGG plays pagination capped at ${BGG_PLAYS_PAGE_CAP} pages for ${username}`);
+      break;
     }
+    if (pageDelayMs > 0) await sleep(pageDelayMs);
   }
   return plays;
 }
@@ -282,11 +293,13 @@ export async function syncBgg(): Promise<{ processed: number; upserted: number; 
     upserted += 1;
   }
 
+  let playedOnlyCount = 0;
   for (const [objectId, gamePlays] of playsByGame) {
     if (seen.has(objectId) || gamePlays.length === 0) continue;
     await upsertBggGame(gameFromPlays(objectId, gamePlays), gamePlays);
+    playedOnlyCount += 1;
     upserted += 1;
   }
 
-  return { processed: games.length + (upserted - games.length), upserted };
+  return { processed: games.length + playedOnlyCount, upserted };
 }
