@@ -8,11 +8,13 @@ import {
 } from "./achievements";
 import {
   aggregateDashboard,
+  isFinishedStatus,
   isInProgressStatus,
   previewActiveItems,
   type DashboardStats,
 } from "./dashboard";
 import { detailsFromSourceRaw, emptyDetails, mergeDetails, parseDetailsJson } from "./details";
+import { finishedHistoryItems, type HistoryItem, type HistorySourceItem } from "./history";
 import { coverSrc, publicSearchPayload, searchCatalog, type SearchHit } from "./search";
 import { isUpNextStatus, toUpNextCandidate, upNextPlatform, type UpNextCandidate } from "./up-next";
 
@@ -268,11 +270,11 @@ export function getDashboard(): {
   const active = previewActiveItems(activeAll);
   const activeTotal = activeAll.length;
   const recent = listLibrary(["game", "book", "movie", "show", "boardgame", "theater"])
-    .filter((item) => item.status === "completed")
+    .filter((item) => isFinishedStatus(item.status))
     .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""))
     .slice(0, 8);
   const hours = visible.reduce((sum, item) => sum + (item.playtimeMinutes ?? 0), 0);
-  const completed = visible.filter((item) => item.status === "completed").length;
+  const completed = visible.filter((item) => isFinishedStatus(item.status)).length;
   const stats = aggregateDashboard(
     visible.map((item) => ({
       mediaType: item.mediaType,
@@ -295,6 +297,60 @@ export function getDashboard(): {
     lastSynced: lastSyncedAt(),
     stats,
   };
+}
+
+export function listVisibleHistorySources(): HistorySourceItem[] {
+  const db = getDb();
+  const items = db
+    .select({
+      id: schema.mediaItems.id,
+      slug: schema.mediaItems.slug,
+      mediaType: schema.mediaItems.mediaType,
+      title: schema.mediaItems.title,
+      status: schema.mediaItems.status,
+      rating: schema.mediaItems.rating,
+      playtimeMinutes: schema.mediaItems.playtimeMinutes,
+      completedAt: schema.mediaItems.completedAt,
+      coverImageId: schema.mediaItems.coverImageId,
+      detailsJson: schema.mediaItems.detailsJson,
+    })
+    .from(schema.mediaItems)
+    .all();
+  const extensions = db
+    .select({
+      mediaItemId: schema.userExtensions.mediaItemId,
+      customRating: schema.userExtensions.customRating,
+      extraPlaytimeMinutes: schema.userExtensions.extraPlaytimeMinutes,
+      customWatchedDate: schema.userExtensions.customWatchedDate,
+      isHidden: schema.userExtensions.isHidden,
+    })
+    .from(schema.userExtensions)
+    .all();
+  const extensionById = new Map(extensions.map((row) => [row.mediaItemId, row]));
+
+  return items
+    .filter((item) => !extensionById.get(item.id)?.isHidden)
+    .map((item) => {
+      const extension = extensionById.get(item.id);
+      const playtimeMinutes =
+        (item.playtimeMinutes ?? 0) + (extension?.extraPlaytimeMinutes ?? 0) || item.playtimeMinutes;
+      return {
+        id: item.id,
+        slug: item.slug,
+        mediaType: item.mediaType,
+        title: item.title,
+        status: item.status,
+        rating: extension?.customRating ?? item.rating,
+        playtimeMinutes,
+        completedAt: extension?.customWatchedDate ?? item.completedAt,
+        coverImageId: item.coverImageId,
+        detailsJson: item.detailsJson,
+      };
+    });
+}
+
+export function listFinishedHistory(): HistoryItem[] {
+  return finishedHistoryItems(listVisibleHistorySources());
 }
 
 export function latestSyncAt(sources: string[]): string | null {

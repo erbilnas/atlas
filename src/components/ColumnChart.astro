@@ -6,15 +6,16 @@ interface Row {
 
 interface Props {
   rows: Row[];
+  empty?: string;
 }
 
-const { rows } = Astro.props;
+const { rows, empty = "No stored values for this chart yet." } = Astro.props;
 const max = Math.max(...rows.map((row) => row.value), 1);
 ---
 
 {
   rows.length === 0 || rows.every((row) => row.value === 0) ? (
-    <p class="meta">No stored values for this chart yet.</p>
+    <p class="meta">{empty}</p>
   ) : (
     <ol class="column-chart">
       {rows.map((row) => (

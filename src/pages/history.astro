@@ -1,0 +1,223 @@
+---
+import Base from "../layouts/Base.astro";
+import BarChart from "../components/BarChart.astro";
+import ColumnChart from "../components/ColumnChart.astro";
+import HistoryTimelineList from "../components/HistoryTimelineList.astro";
+import { coverUrl, listVisibleHistorySources } from "../lib/queries";
+import {
+  MONTH_PREVIEW_LIMIT,
+  boardGamePlaySources,
+  collectionsWithFinished,
+  finishedHistoryItems,
+  historyHref,
+  parseHistoryCollection,
+  parseHistoryYear,
+  reviewYear,
+  timelineForYear,
+  undatedFinished,
+  yearsWithFinished,
+} from "../lib/history";
+import { collectionLabel, formatMinutes, typeLabel } from "../lib/labels";
+import type { MediaType } from "../db/schema";
+
+const sources = listVisibleHistorySources();
+const items = finishedHistoryItems(sources);
+const years = yearsWithFinished(items);
+const year = parseHistoryYear(Astro.url.searchParams.get("year"), years);
+const collection = parseHistoryCollection(Astro.url.searchParams.get("collection"));
+const review = year != null ? reviewYear(items, year, boardGamePlaySources(sources)) : null;
+const timeline = year != null ? timelineForYear(items, year, collection) : [];
+const undatedCount = undatedFinished(items, collection).length;
+const bookPages = review && review.bookPages > 0 ? String(review.bookPages) : null;
+const movieRuntime = review ? formatMinutes(review.movieRuntimeMinutes) : null;
+const gamePlaytime = review ? formatMinutes(review.gameLifetimePlaytimeMinutes) : null;
+const boardGamePlays = review && review.boardGamePlays > 0 ? String(review.boardGamePlays) : null;
+const finishedCollections = collectionsWithFinished(items);
+const collectionFilters: Array<{ id: MediaType | null; label: string }> = [
+  { id: null, label: "All" },
+  ...finishedCollections.map((mediaType) => ({ id: mediaType, label: collectionLabel(mediaType) })),
+];
+const caveat = [
+  gamePlaytime ? "Game playtime is the lifetime total for games finished this year." : null,
+  review && review.bulkDays.length > 0
+    ? review.bulkDays.map((day) => `${day.label}.`).join(" ")
+    : null,
+]
+  .filter(Boolean)
+  .join(" ");
+---
+
+<Base title="History" current="/history">
+  <header class="catalog-head">
+    <p class="kicker">History</p>
+    <h1 class="display">History</h1>
+    <p class="meta">What you finished, by year and month.</p>
+  </header>
+
+  {
+    years.length === 0 && undatedCount === 0 ? (
+      <p class="empty-note meta">Nothing finished yet.</p>
+    ) : (
+      <>
+        {
+          years.length > 0 ? (
+            <nav class="history-years" aria-label="Years">
+              {years.map((entry) => (
+                <a
+                  class="tab"
+                  href={historyHref(entry, collection)}
+                  aria-current={year === entry ? "page" : undefined}
+                >
+                  {entry}
+                </a>
+              ))}
+            </nav>
+          ) : (
+            <p class="meta history-note">Finished titles have no dates, so there is no year to review.</p>
+          )
+        }
+
+        {
+          review ? (
+            <section>
+              <div class="section-head">
+                <h2>{review.year} in review</h2>
+                <span class="mono meta">{String(review.finished).padStart(2, "0")} finished</span>
+              </div>
+
+              <div class="dash-stats">
+                <div>
+                  <span class="mono meta">Finished</span>
+                  <strong>{review.finished}</strong>
+                </div>
+                {bookPages ? (
+                  <div>
+                    <span class="mono meta">Book pages</span>
+                    <strong>{bookPages}</strong>
+                  </div>
+                ) : null}
+                {movieRuntime ? (
+                  <div>
+                    <span class="mono meta">Movie runtime</span>
+                    <strong>{movieRuntime}</strong>
+                  </div>
+                ) : null}
+                {gamePlaytime ? (
+                  <div>
+                    <span class="mono meta">Game playtime</span>
+                    <strong>{gamePlaytime}</strong>
+                  </div>
+                ) : null}
+                {boardGamePlays ? (
+                  <div>
+                    <span class="mono meta">Board game plays</span>
+                    <strong>{boardGamePlays}</strong>
+                  </div>
+                ) : null}
+              </div>
+
+              {caveat ? <p class="meta history-note">{caveat}</p> : null}
+
+              <div class="dash-grid">
+                <section>
+                  <div class="section-head">
+                    <h2>By collection</h2>
+                  </div>
+                  <BarChart rows={review.byCollection.map((row) => ({ label: row.label, value: row.count }))} />
+                </section>
+                <section>
+                  <div class="section-head">
+                    <h2>Finished by month</h2>
+                  </div>
+                  <ColumnChart
+                    rows={review.months.map((row) => ({ label: row.month, value: row.count }))}
+                    empty="No finishes with a known month this year."
+                  />
+                </section>
+              </div>
+
+              <section>
+                <div class="section-head">
+                  <h2>Highest rated</h2>
+                  <span class="mono meta">{String(review.highestRated.length).padStart(2, "0")}</span>
+                </div>
+                {review.highestRated.length === 0 ? (
+                  <p class="meta">No ratings for titles finished in {review.year}.</p>
+                ) : (
+                  <div class="card-grid history-rated">
+                    {review.highestRated.map((item) => (
+                      <a href={`/item/${item.slug}`}>
+                        <div class="cover">
+                          <img src={coverUrl(item.coverImageId)} alt="" />
+                        </div>
+                        <strong class="card-title">{item.title}</strong>
+                        <div class="meta">
+                          {typeLabel(item.mediaType)}
+                          {item.rating != null ? ` · ${item.rating}` : ""}
+                        </div>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </section>
+          ) : null
+        }
+
+        <section>
+          <div class="section-head">
+            <h2>Timeline</h2>
+            {year != null ? <span class="mono meta">{year}</span> : null}
+          </div>
+          <nav class="history-filters" aria-label="Collection">
+            {collectionFilters.map((entry) => (
+              <a
+                class="tab"
+                href={historyHref(year, entry.id)}
+                aria-current={collection === entry.id ? "page" : undefined}
+              >
+                {entry.label}
+              </a>
+            ))}
+          </nav>
+
+          {year == null ? (
+            <p class="meta">No dated finishes to place on a timeline.</p>
+          ) : timeline.length === 0 ? (
+            <p class="meta">
+              {collection
+                ? `Nothing finished in ${collectionLabel(collection)} in ${year}.`
+                : `Nothing finished in ${year}.`}
+            </p>
+          ) : (
+            timeline.map((month) => {
+              const preview = month.entries.slice(0, MONTH_PREVIEW_LIMIT);
+              const rest = month.entries.slice(MONTH_PREVIEW_LIMIT);
+              return (
+                <section class="history-month">
+                  <div class="section-head">
+                    <h3>{month.label}</h3>
+                    <span class="mono meta">{String(month.items.length).padStart(2, "0")}</span>
+                  </div>
+                  <HistoryTimelineList entries={preview} unknownYear={month.month === "unknown" ? year : null} />
+                  {rest.length > 0 ? (
+                    <details class="history-more">
+                      <summary>Show {rest.length} more</summary>
+                      <HistoryTimelineList entries={rest} unknownYear={month.month === "unknown" ? year : null} />
+                    </details>
+                  ) : null}
+                </section>
+              );
+            })
+          )}
+        </section>
+
+        {undatedCount > 0 ? (
+          <p class="meta history-note">
+            {undatedCount} finished {undatedCount === 1 ? "title has" : "titles have"} no date.
+          </p>
+        ) : null}
+      </>
+    )
+  }
+</Base>
