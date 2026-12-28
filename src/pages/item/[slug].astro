@@ -1,5 +1,6 @@
 ---
 import Base from "../../layouts/Base.astro";
+import PoweredByBgg from "../../components/PoweredByBgg.astro";
 import { coverUrl, getItemBySlug } from "../../lib/queries";
 import { formatDay, statusLabel, typeLabel } from "../../lib/labels";
 import { principalCrew } from "../../lib/details";
@@ -118,6 +119,7 @@ const hasDetails = facts.details.length > 0 || facts.playstyles.length > 0;
           </ul>
         ) : null
       }
+      {item.mediaType === "boardgame" ? <PoweredByBgg /> : null}
     </div>
     <div>
       <p class="kicker">{typeLabel(item.mediaType)} · {statusLabel(item.status)}</p>

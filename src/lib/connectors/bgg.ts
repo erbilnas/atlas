@@ -2,7 +2,7 @@ import * as cheerio from "cheerio";
 import { config } from "../config";
 import { compactDetails, emptyDetails, serializeDetails } from "../details";
 import { sleep } from "../http";
-import { clampRating } from "../normalize";
+import { clampRating, parseDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
 import type { MediaStatus } from "../../db/schema";
 
@@ -32,6 +32,26 @@ export type ParsedBggPlay = {
   quantity: number;
 };
 
+export type ParsedBggPlaysPage = {
+  plays: ParsedBggPlay[];
+  total: number | null;
+  page: number | null;
+};
+
+export type BggCollectionFlags = {
+  playCount: number;
+  own: boolean;
+  wishlist: boolean;
+  wantToBuy: boolean;
+  want: boolean;
+  wantToPlay: boolean;
+  preordered: boolean;
+  prevOwned: boolean;
+};
+
+const BGG_PLAYS_PAGE_SIZE = 100;
+const BGG_PLAYS_PAGE_CAP = 50;
+
 async function fetchBggXml(url: string, token: string): Promise<string> {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const response = await fetch(url, {
@@ -52,6 +72,30 @@ async function fetchBggXml(url: string, token: string): Promise<string> {
   throw new Error(`BGG request stayed queued for ${url}`);
 }
 
+function statusFlag(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function bggCollectionStatus(flags: BggCollectionFlags): MediaStatus {
+  if (flags.playCount > 0) return "completed";
+  if (flags.own) return "backlog";
+  if (flags.wishlist || flags.wantToBuy || flags.want || flags.wantToPlay || flags.preordered) {
+    return "watchlist";
+  }
+  if (flags.prevOwned) return "retired";
+  return "watchlist";
+}
+
+export function latestBggPlayDate(plays: ParsedBggPlay[]): string | null {
+  let latest: string | null = null;
+  for (const play of plays) {
+    const date = parseDate(play.date);
+    if (!date) continue;
+    if (!latest || date > latest) latest = date;
+  }
+  return latest;
+}
+
 export function parseBggCollection(xml: string): ParsedBggGame[] {
   const $ = cheerio.load(xml, { xml: true });
   const games: ParsedBggGame[] = [];
@@ -62,12 +106,18 @@ export function parseBggCollection(xml: string): ParsedBggGame[] {
     if (!title || !externalId) return;
     const ratingRaw = item.find("stats > rating").attr("value") ?? item.find("rating").attr("value") ?? "";
     const ratingNumber = Number(ratingRaw);
-    const wishlist = item.find("status").attr("wishlist") === "1";
-    const wantToPlay = item.find("status").attr("wanttoplay") === "1";
+    const statusNode = item.find("status");
     const playCount = Number(item.find("numplays").text() || "0");
-    let status: MediaStatus = "backlog";
-    if (playCount > 0) status = "completed";
-    else if (wishlist || wantToPlay) status = "backlog";
+    const status = bggCollectionStatus({
+      playCount,
+      own: statusFlag(statusNode.attr("own")),
+      wishlist: statusFlag(statusNode.attr("wishlist")),
+      wantToBuy: statusFlag(statusNode.attr("wanttobuy")),
+      want: statusFlag(statusNode.attr("want")),
+      wantToPlay: statusFlag(statusNode.attr("wanttoplay")),
+      preordered: statusFlag(statusNode.attr("preordered")),
+      prevOwned: statusFlag(statusNode.attr("prevowned")),
+    });
     const stats = item.find("stats").first();
     const average = Number(stats.find("rating > average").attr("value") ?? "");
     const rankValue = Number(stats.find("rating ranks rank[name='boardgame']").attr("value") ?? "");
@@ -93,7 +143,14 @@ export function parseBggCollection(xml: string): ParsedBggGame[] {
 }
 
 export function parseBggPlays(xml: string): ParsedBggPlay[] {
+  return parseBggPlaysPage(xml).plays;
+}
+
+export function parseBggPlaysPage(xml: string): ParsedBggPlaysPage {
   const $ = cheerio.load(xml, { xml: true });
+  const root = $("plays").first();
+  const totalValue = Number(root.attr("total") ?? "");
+  const pageValue = Number(root.attr("page") ?? "");
   const plays: ParsedBggPlay[] = [];
   $("play").each((_, element) => {
     const play = $(element);
@@ -106,7 +163,90 @@ export function parseBggPlays(xml: string): ParsedBggPlay[] {
       quantity: Number(play.attr("quantity") || "1"),
     });
   });
-  return plays.filter((play) => play.playId && play.objectId);
+  return {
+    plays: plays.filter((play) => play.playId && play.objectId),
+    total: Number.isFinite(totalValue) && totalValue >= 0 ? totalValue : null,
+    page: Number.isFinite(pageValue) && pageValue > 0 ? pageValue : null,
+  };
+}
+
+export async function fetchBggPlays(username: string, token: string): Promise<ParsedBggPlay[]> {
+  const plays: ParsedBggPlay[] = [];
+  for (let page = 1; page <= BGG_PLAYS_PAGE_CAP; page += 1) {
+    const xml = await fetchBggXml(
+      `https://boardgamegeek.com/xmlapi2/plays?username=${encodeURIComponent(username)}&page=${page}`,
+      token,
+    );
+    const parsed = parseBggPlaysPage(xml);
+    plays.push(...parsed.plays);
+    if (parsed.plays.length === 0) break;
+    if (parsed.total != null && plays.length >= parsed.total) break;
+    if (parsed.total == null && parsed.plays.length < BGG_PLAYS_PAGE_SIZE) break;
+    if (page === BGG_PLAYS_PAGE_CAP) {
+      console.warn(`BGG plays pagination capped at ${BGG_PLAYS_PAGE_CAP} pages for ${username}`);
+    }
+  }
+  return plays;
+}
+
+function playCountFromLog(gamePlays: ParsedBggPlay[]): number {
+  return gamePlays.reduce((sum, play) => sum + (play.quantity > 0 ? play.quantity : 1), 0);
+}
+
+async function upsertBggGame(game: ParsedBggGame, gamePlays: ParsedBggPlay[]): Promise<void> {
+  const played = game.playCount > 0 || gamePlays.length > 0;
+  await upsertMediaFromSource({
+    mediaType: "boardgame",
+    title: game.title,
+    releaseYear: game.releaseYear,
+    status: played ? "completed" : game.status,
+    rating: game.rating,
+    playtimeMinutes: null,
+    completedAt: latestBggPlayDate(gamePlays),
+    primarySource: "bgg",
+    source: "bgg",
+    externalId: game.externalId,
+    externalUrl: `https://boardgamegeek.com/boardgame/${game.externalId}`,
+    ratingRaw: game.ratingRaw,
+    rawJson: { game, plays: gamePlays },
+    detailsJson: serializeDetails(
+      compactDetails({
+        ...emptyDetails(),
+        playCount: game.playCount || playCountFromLog(gamePlays) || null,
+        minPlayers: game.minPlayers,
+        maxPlayers: game.maxPlayers,
+        minPlaytime: game.minPlaytime,
+        maxPlaytime: game.maxPlaytime,
+        playingTime: game.playingTime,
+        communityAverage: game.communityAverage,
+        communityRating: game.communityAverage,
+        rank: game.rank,
+        playLog: gamePlays.map((play) => ({ date: play.date, quantity: play.quantity })),
+      }),
+    ),
+    coverUrl: game.coverUrl,
+  });
+}
+
+function gameFromPlays(objectId: string, gamePlays: ParsedBggPlay[]): ParsedBggGame {
+  const title = gamePlays.find((play) => play.name.trim())?.name.trim() || `Board game ${objectId}`;
+  return {
+    externalId: objectId,
+    title,
+    releaseYear: null,
+    status: "completed",
+    rating: null,
+    ratingRaw: null,
+    playCount: playCountFromLog(gamePlays),
+    coverUrl: null,
+    minPlayers: null,
+    maxPlayers: null,
+    minPlaytime: null,
+    maxPlaytime: null,
+    playingTime: null,
+    communityAverage: null,
+    rank: null,
+  };
 }
 
 export async function syncBgg(): Promise<{ processed: number; upserted: number; skipped?: boolean; message?: string }> {
@@ -125,12 +265,8 @@ export async function syncBgg(): Promise<{ processed: number; upserted: number; 
     `https://boardgamegeek.com/xmlapi2/collection?username=${encodeURIComponent(username)}&stats=1`,
     token,
   );
-  const playsXml = await fetchBggXml(
-    `https://boardgamegeek.com/xmlapi2/plays?username=${encodeURIComponent(username)}`,
-    token,
-  );
   const games = parseBggCollection(collectionXml);
-  const plays = parseBggPlays(playsXml);
+  const plays = await fetchBggPlays(username, token);
   const playsByGame = new Map<string, ParsedBggPlay[]>();
   for (const play of plays) {
     const list = playsByGame.get(play.objectId) ?? [];
@@ -139,41 +275,18 @@ export async function syncBgg(): Promise<{ processed: number; upserted: number; 
   }
 
   let upserted = 0;
+  const seen = new Set<string>();
   for (const game of games) {
-    const gamePlays = playsByGame.get(game.externalId) ?? [];
-    await upsertMediaFromSource({
-      mediaType: "boardgame",
-      title: game.title,
-      releaseYear: game.releaseYear,
-      status: game.playCount > 0 || gamePlays.length > 0 ? "completed" : game.status,
-      rating: game.rating,
-      playtimeMinutes: null,
-      completedAt: gamePlays[0]?.date ?? null,
-      primarySource: "bgg",
-      source: "bgg",
-      externalId: game.externalId,
-      externalUrl: `https://boardgamegeek.com/boardgame/${game.externalId}`,
-      ratingRaw: game.ratingRaw,
-      rawJson: { game, plays: gamePlays },
-      detailsJson: serializeDetails(
-        compactDetails({
-          ...emptyDetails(),
-          playCount: game.playCount || gamePlays.length || null,
-          minPlayers: game.minPlayers,
-          maxPlayers: game.maxPlayers,
-          minPlaytime: game.minPlaytime,
-          maxPlaytime: game.maxPlaytime,
-          playingTime: game.playingTime,
-          communityAverage: game.communityAverage,
-          communityRating: game.communityAverage,
-          rank: game.rank,
-          playLog: gamePlays.map((play) => ({ date: play.date, quantity: play.quantity })),
-        }),
-      ),
-      coverUrl: game.coverUrl,
-    });
+    seen.add(game.externalId);
+    await upsertBggGame(game, playsByGame.get(game.externalId) ?? []);
     upserted += 1;
   }
 
-  return { processed: games.length, upserted };
+  for (const [objectId, gamePlays] of playsByGame) {
+    if (seen.has(objectId) || gamePlays.length === 0) continue;
+    await upsertBggGame(gameFromPlays(objectId, gamePlays), gamePlays);
+    upserted += 1;
+  }
+
+  return { processed: games.length + (upserted - games.length), upserted };
 }

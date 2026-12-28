@@ -72,6 +72,7 @@ describe("source parsers", () => {
     expect(games[0]?.playingTime).toBe(120);
     expect(games[0]?.communityAverage).toBe(8.6);
     expect(games[1]?.rating).toBeNull();
+    expect(games[1]?.status).toBe("backlog");
     expect(plays[0]?.objectId).toBe("174430");
   });
 

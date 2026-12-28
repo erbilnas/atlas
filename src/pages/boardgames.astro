@@ -2,6 +2,7 @@
 import Base from "../layouts/Base.astro";
 import CatalogHeader from "../components/CatalogHeader.astro";
 import LibraryBrowser from "../components/LibraryBrowser";
+import PoweredByBgg from "../components/PoweredByBgg.astro";
 import { BOARDGAMES_EMPTY_META, isBoardGamesShelfPending } from "../lib/boardgames-shelf";
 import { latestSyncAt, listLibrary } from "../lib/queries";
 
@@ -34,6 +35,10 @@ const pending = isBoardGamesShelfPending(items.length);
             <div>
               <dt>Owned</dt>
               <dd>Board games held on the shelf, waiting for a table.</dd>
+            </div>
+            <div>
+              <dt>Wishlist</dt>
+              <dd>Board games marked to buy, want, or play later.</dd>
             </div>
           </dl>
         </div>
@@ -76,8 +81,10 @@ const pending = isBoardGamesShelfPending(items.length);
           { id: "all", label: "All" },
           { id: "completed", label: "Played", status: "completed" },
           { id: "backlog", label: "Owned", status: "backlog" },
+          { id: "watchlist", label: "Wishlist", status: "watchlist" },
         ]}
       />
     )
   }
+  <PoweredByBgg />
 </Base>
