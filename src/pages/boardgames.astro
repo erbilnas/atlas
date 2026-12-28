@@ -2,22 +2,71 @@
 import Base from "../layouts/Base.astro";
 import CatalogHeader from "../components/CatalogHeader.astro";
 import LibraryBrowser from "../components/LibraryBrowser";
+import { BOARDGAMES_EMPTY_META, isBoardGamesShelfPending } from "../lib/boardgames-shelf";
 import { latestSyncAt, listLibrary } from "../lib/queries";
 
 const items = listLibrary(["boardgame"]);
+const pending = isBoardGamesShelfPending(items.length);
 ---
 
 <Base title="Board games" current="/boardgames">
-  <CatalogHeader index="05" title="BOARD GAMES" count={items.length} lastSync={latestSyncAt(["bgg"])} />
+  <CatalogHeader
+    index="05"
+    title="BOARD GAMES"
+    count={items.length}
+    lastSync={latestSyncAt(["bgg"])}
+    meta={pending ? BOARDGAMES_EMPTY_META : undefined}
+  />
   {
-    items.length === 0 ? (
-      <div class="empty-note">
-        <p class="display" style="font-size: 1.8rem; margin-bottom: 0.6rem;">Waiting on a BGG token</p>
-        <p class="meta">
-          BoardGameGeek XML API2 needs an approved application token. Set BGG_API_TOKEN, then sync from Admin.
-          Until then this shelf stays empty on purpose.
-        </p>
-      </div>
+    pending ? (
+      <section class="shelf-soon" aria-labelledby="boardgames-soon-heading">
+        <div class="shelf-soon-copy">
+          <h2 id="boardgames-soon-heading" class="display">Board games are on the way.</h2>
+          <p>
+            Board games played and owned will live here. BoardGameGeek is the planned source.
+            Titles will appear on this page once the collection is ready.
+          </p>
+          <dl class="shelf-soon-facts">
+            <div>
+              <dt>Played</dt>
+              <dd>Finished sessions and completed board games.</dd>
+            </div>
+            <div>
+              <dt>Owned</dt>
+              <dd>Board games held on the shelf, waiting for a table.</dd>
+            </div>
+          </dl>
+        </div>
+        <svg
+          class="shelf-board"
+          viewBox="0 0 168 168"
+          role="img"
+          aria-label="Empty board game grid"
+        >
+          <rect x="1" y="1" width="166" height="166" fill="#faf8f3" stroke="#111110" stroke-width="2" />
+          <g fill="none" stroke="#111110" stroke-width="1.5">
+            <rect x="12" y="12" width="36" height="36" />
+            <rect x="48" y="12" width="36" height="36" />
+            <rect x="84" y="12" width="36" height="36" />
+            <rect x="120" y="12" width="36" height="36" />
+            <rect x="12" y="48" width="36" height="36" />
+            <rect x="48" y="48" width="36" height="36" />
+            <rect x="84" y="48" width="36" height="36" />
+            <rect x="120" y="48" width="36" height="36" />
+            <rect x="12" y="84" width="36" height="36" />
+            <rect x="48" y="84" width="36" height="36" />
+            <rect x="84" y="84" width="36" height="36" />
+            <rect x="120" y="84" width="36" height="36" />
+            <rect x="12" y="120" width="36" height="36" />
+            <rect x="48" y="120" width="36" height="36" />
+            <rect x="84" y="120" width="36" height="36" />
+            <rect x="120" y="120" width="36" height="36" />
+          </g>
+          <rect x="84" y="48" width="36" height="36" fill="#d9381e" />
+          <circle cx="66" cy="66" r="9" fill="#111110" />
+          <circle cx="102" cy="102" r="9" fill="#f4f1ea" stroke="#111110" stroke-width="2" />
+        </svg>
+      </section>
     ) : (
       <LibraryBrowser
         client:load

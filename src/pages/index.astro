@@ -2,6 +2,7 @@
 import Base from "../layouts/Base.astro";
 import BarChart from "../components/BarChart.astro";
 import ColumnChart from "../components/ColumnChart.astro";
+import { overviewCollectionValue } from "../lib/boardgames-shelf";
 import { coverUrl, getDashboard } from "../lib/queries";
 import { formatMinutes, formatStamp, statusLabel } from "../lib/labels";
 
@@ -13,7 +14,7 @@ const ledger = [
   { href: "/books", index: "04", label: "BOOKS", count: dash.counts.book },
   { href: "/boardgames", index: "05", label: "BOARD GAMES", count: dash.counts.boardgame },
   { href: "/theater", index: "06", label: "THEATER", count: dash.counts.theater },
-];
+].map((cell) => ({ ...cell, value: overviewCollectionValue(cell.href, cell.count) }));
 const lastSynced = formatStamp(dash.lastSynced) ?? "never";
 const playtime = formatMinutes(dash.stats.playtimeMinutes);
 const watchTime = formatMinutes(dash.stats.watchMinutes);
@@ -48,7 +49,7 @@ const activeMoreLinks = [
       ledger.map((cell) => (
         <a class="index-cell" href={cell.href}>
           <span class="mono">{cell.index} {cell.label}</span>
-          <strong>{String(cell.count).padStart(2, "0")}</strong>
+          <strong class={cell.value === "Soon" ? "index-soon" : undefined}>{cell.value}</strong>
         </a>
       ))
     }
