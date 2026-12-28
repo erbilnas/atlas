@@ -2,12 +2,19 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { MediaType } from "../db/schema";
 import {
+  aggregateAchievements,
+  completionDateFromRaw,
+  type AchievementOverview,
+} from "./achievements";
+import {
   aggregateDashboard,
   isInProgressStatus,
   previewActiveItems,
   type DashboardStats,
 } from "./dashboard";
 import { detailsFromSourceRaw, emptyDetails, mergeDetails, parseDetailsJson } from "./details";
+import { coverSrc, publicSearchPayload, searchCatalog, type SearchHit } from "./search";
+import { isUpNextStatus, toUpNextCandidate, type UpNextCandidate } from "./up-next";
 
 export type LibraryCard = {
   id: number;
@@ -31,7 +38,110 @@ export type LibraryCard = {
 };
 
 export function coverUrl(coverImageId: number | null, width = 400): string {
-  return coverImageId ? `/api/images/${coverImageId}?w=${width}` : "/api/images/placeholder";
+  return coverSrc(coverImageId, width);
+}
+
+function hiddenItemIds(): Set<number> {
+  return new Set(
+    getDb()
+      .select()
+      .from(schema.userExtensions)
+      .all()
+      .filter((row) => row.isHidden)
+      .map((row) => row.mediaItemId),
+  );
+}
+
+export function searchPublicItems(query: string): { results: SearchHit[] } {
+  const hidden = hiddenItemIds();
+  const candidates = getDb()
+    .select({
+      id: schema.mediaItems.id,
+      slug: schema.mediaItems.slug,
+      title: schema.mediaItems.title,
+      mediaType: schema.mediaItems.mediaType,
+      releaseYear: schema.mediaItems.releaseYear,
+      coverImageId: schema.mediaItems.coverImageId,
+    })
+    .from(schema.mediaItems)
+    .all()
+    .map((item) => ({
+      slug: item.slug,
+      title: item.title,
+      mediaType: item.mediaType,
+      releaseYear: item.releaseYear,
+      coverImageId: item.coverImageId,
+      hidden: hidden.has(item.id),
+    }));
+  return publicSearchPayload(searchCatalog(candidates, query));
+}
+
+export function listUpNextCandidates(): UpNextCandidate[] {
+  const db = getDb();
+  const hidden = hiddenItemIds();
+  const items = db
+    .select()
+    .from(schema.mediaItems)
+    .all()
+    .filter((item) => !hidden.has(item.id) && isUpNextStatus(item.status));
+  const ids = items.map((item) => item.id);
+  const sources = ids.length
+    ? db.select().from(schema.sourceRecords).where(inArray(schema.sourceRecords.mediaItemId, ids)).all()
+    : [];
+
+  return items.map((item) => {
+    const source = sources.find((row) => row.mediaItemId === item.id);
+    let details = parseDetailsJson(item.detailsJson);
+    for (const row of sources.filter((entry) => entry.mediaItemId === item.id)) {
+      details = mergeDetails(detailsFromSourceRaw(row.source, row.rawJson), details);
+    }
+    return toUpNextCandidate({
+      id: item.id,
+      slug: item.slug,
+      title: item.title,
+      mediaType: item.mediaType,
+      status: item.status,
+      releaseYear: item.releaseYear,
+      coverUrl: coverUrl(item.coverImageId),
+      platform: details?.platform ?? source?.platform ?? item.subtitle,
+      details,
+    });
+  });
+}
+
+export function getAchievementsOverview(): AchievementOverview {
+  const db = getDb();
+  const hidden = hiddenItemIds();
+  const items = db
+    .select({
+      id: schema.mediaItems.id,
+      slug: schema.mediaItems.slug,
+    })
+    .from(schema.mediaItems)
+    .all();
+  const slugById = new Map(items.filter((item) => !hidden.has(item.id)).map((item) => [item.id, item.slug]));
+
+  const rows = db
+    .select()
+    .from(schema.achievementSummaries)
+    .all()
+    .filter((row) => row.mediaItemId == null || !hidden.has(row.mediaItemId))
+    .map((row) => ({
+      title: row.title,
+      platform: row.platform,
+      earnedAwards: row.earnedAwards,
+      totalAwards: row.totalAwards,
+      percent: row.percent,
+      earnedBronze: row.earnedBronze,
+      earnedSilver: row.earnedSilver,
+      earnedGold: row.earnedGold,
+      earnedPlatinum: row.earnedPlatinum,
+      lastPlayedAt: row.lastPlayedAt,
+      completionDate: completionDateFromRaw(row.rawJson),
+      slug: row.mediaItemId != null ? (slugById.get(row.mediaItemId) ?? null) : null,
+    }));
+
+  return aggregateAchievements(rows);
 }
 
 export function listLibrary(types: MediaType[]): LibraryCard[] {

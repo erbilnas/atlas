@@ -1,0 +1,16 @@
+---
+import Base from "../layouts/Base.astro";
+import UpNextBrowser from "../components/UpNextBrowser";
+import { listUpNextCandidates } from "../lib/queries";
+
+const items = listUpNextCandidates();
+---
+
+<Base title="Up next" current="/up-next">
+  <header class="catalog-head">
+    <p class="kicker">VIEW / UP NEXT</p>
+    <h1 class="display">Up next</h1>
+    <p class="meta">{String(items.length).padStart(2, "0")} titles in the backlog and watchlist</p>
+  </header>
+  <UpNextBrowser client:load items={items} />
+</Base>

@@ -1,0 +1,167 @@
+---
+import Base from "../layouts/Base.astro";
+import BarChart from "../components/BarChart.astro";
+import { getAchievementsOverview } from "../lib/queries";
+import { formatDay } from "../lib/labels";
+
+const overview = getAchievementsOverview();
+
+function gameHref(slug: string | null): string | null {
+  return slug ? `/item/${slug}` : null;
+}
+---
+
+<Base title="Achievements" current="/achievements">
+  <header class="catalog-head">
+    <p class="kicker">VIEW / ACHIEVEMENTS</p>
+    <h1 class="display">Achievements</h1>
+    <p class="meta">Per game totals from stored Exophase data. Individual awards are not imported.</p>
+  </header>
+
+  {
+    overview.games === 0 ? (
+      <p class="empty-note meta">No Exophase games with awards are stored yet. Sync or import from Admin.</p>
+    ) : (
+      <>
+        <section class="dash-stats">
+          <div>
+            <span class="mono meta">Games</span>
+            <strong>{overview.games}</strong>
+          </div>
+          <div>
+            <span class="mono meta">Awards</span>
+            <strong>
+              {overview.earnedAwards}/{overview.totalAwards}
+            </strong>
+          </div>
+          <div>
+            <span class="mono meta">Percent</span>
+            <strong>{overview.percent}%</strong>
+          </div>
+          <div>
+            <span class="mono meta">Completed</span>
+            <strong>{overview.completed}</strong>
+          </div>
+          <div>
+            <span class="mono meta">Platinum</span>
+            <strong>{overview.platinum}</strong>
+          </div>
+        </section>
+        <p class="meta achievement-metals">
+          Bronze {overview.bronze} · Silver {overview.silver} · Gold {overview.gold}
+        </p>
+
+        <section>
+          <div class="section-head">
+            <h2>By platform</h2>
+          </div>
+          <BarChart rows={overview.platforms.map((row) => ({ label: row.platform, value: row.games }))} />
+          <div class="table-scroll" style="margin-top: 1rem;">
+            <table class="ledger">
+              <thead>
+                <tr>
+                  <th>Platform</th>
+                  <th>Games</th>
+                  <th>Awards</th>
+                  <th>Percent</th>
+                  <th>Completed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.platforms.map((row) => (
+                  <tr>
+                    <td>{row.platform}</td>
+                    <td class="mono">{row.games}</td>
+                    <td class="mono">
+                      {row.earnedAwards}/{row.totalAwards}
+                    </td>
+                    <td class="mono">{row.percent}%</td>
+                    <td class="mono">{row.completed}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section>
+          <div class="section-head">
+            <h2>Closest to 100%</h2>
+            <span class="mono meta">{String(overview.closest.length).padStart(2, "0")}</span>
+          </div>
+          {overview.closest.length === 0 ? (
+            <p class="meta">Every stored game with awards is already complete.</p>
+          ) : (
+            <div class="table-scroll">
+              <table class="ledger">
+                <thead>
+                  <tr>
+                    <th>Game</th>
+                    <th>Platform</th>
+                    <th>Awards</th>
+                    <th>Percent</th>
+                    <th>Last played</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {overview.closest.map((row) => {
+                    const href = gameHref(row.slug);
+                    return (
+                      <tr>
+                        <td>{href ? <a href={href}>{row.title}</a> : row.title}</td>
+                        <td class="mono">{row.platform ?? "Unknown"}</td>
+                        <td class="mono">
+                          {row.earnedAwards}/{row.totalAwards}
+                        </td>
+                        <td class="mono">{row.percent}%</td>
+                        <td class="mono">{formatDay(row.lastPlayedAt) ?? "Unknown"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section>
+          <div class="section-head">
+            <h2>Fully completed</h2>
+            <span class="mono meta">{String(overview.finished.length).padStart(2, "0")}</span>
+          </div>
+          {overview.finished.length === 0 ? (
+            <p class="meta">No stored game has reached 100% yet.</p>
+          ) : (
+            <div class="table-scroll">
+              <table class="ledger">
+                <thead>
+                  <tr>
+                    <th>Game</th>
+                    <th>Platform</th>
+                    <th>Awards</th>
+                    <th>Completed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {overview.finished.map((row) => {
+                    const href = gameHref(row.slug);
+                    return (
+                      <tr>
+                        <td>{href ? <a href={href}>{row.title}</a> : row.title}</td>
+                        <td class="mono">{row.platform ?? "Unknown"}</td>
+                        <td class="mono">
+                          {row.earnedAwards}/{row.totalAwards}
+                        </td>
+                        <td class="mono">{formatDay(row.completionDate) ?? formatDay(row.lastPlayedAt) ?? "Unknown"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </>
+    )
+  }
+</Base>
