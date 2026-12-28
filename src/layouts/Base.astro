@@ -10,10 +10,11 @@ const { title, current = "" } = Astro.props;
 const links = [
   { href: "/", index: "00", label: "OVERVIEW" },
   { href: "/games", index: "01", label: "GAMES" },
-  { href: "/screen", index: "02", label: "SCREEN" },
-  { href: "/books", index: "03", label: "BOOKS" },
-  { href: "/boardgames", index: "04", label: "BOARD" },
-  { href: "/theater", index: "05", label: "THEATER" },
+  { href: "/movies", index: "02", label: "MOVIES" },
+  { href: "/tv", index: "03", label: "TV SHOWS" },
+  { href: "/books", index: "04", label: "BOOKS" },
+  { href: "/boardgames", index: "05", label: "BOARD GAMES" },
+  { href: "/theater", index: "06", label: "THEATER" },
 ];
 ---
 
@@ -24,7 +25,7 @@ const links = [
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
     <title>{title} · Atlas</title>
-    <meta name="description" content="Atlas is a personal media hub for games, books, screen, board games, and theater." />
+    <meta name="description" content="Atlas is a personal media hub for games, books, movies, TV shows, board games, and theater." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

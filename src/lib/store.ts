@@ -24,6 +24,7 @@ export type UpsertMediaInput = {
   storefront?: string | null;
   rawJson?: unknown;
   coverUrl?: string | null;
+  detailsJson?: string | null;
 };
 
 function uniqueSlug(base: string, mediaItemId?: number): string {
@@ -64,6 +65,7 @@ export async function upsertMediaFromSource(input: UpsertMediaInput): Promise<nu
         completedAt: input.completedAt ?? null,
         addedAt: input.addedAt ?? null,
         coverImageId: coverImageId ?? undefined,
+        detailsJson: input.detailsJson === undefined ? undefined : input.detailsJson,
         updatedAt: now,
       })
       .where(eq(schema.mediaItems.id, existingSource.mediaItemId))
@@ -102,6 +104,7 @@ export async function upsertMediaFromSource(input: UpsertMediaInput): Promise<nu
       completedAt: input.completedAt ?? null,
       addedAt: input.addedAt ?? null,
       coverImageId,
+      detailsJson: input.detailsJson ?? null,
       primarySource: input.primarySource,
       createdAt: now,
       updatedAt: now,

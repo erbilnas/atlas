@@ -41,6 +41,9 @@ describe("database schema and migrations", () => {
     const row = db.select().from(schema.mediaItems).all().find((item) => item.slug === "game-schema-check");
     expect(row?.title).toBe("Schema Check");
 
+    const columns = sqlite.prepare("PRAGMA table_info(media_items)").all() as Array<{ name: string }>;
+    expect(columns.map((column) => column.name)).toContain("details_json");
+
     const foreignKeys = sqlite.prepare("PRAGMA foreign_key_list(media_items)").all() as Array<{
       table: string;
       from: string;

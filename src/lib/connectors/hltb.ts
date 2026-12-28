@@ -1,7 +1,9 @@
 import { config } from "../config";
+import { compactDetails, emptyDetails, serializeDetails } from "../details";
 import { chromeFetch } from "../http";
 import { clampRating, parseDate, secondsToMinutes, yearFromDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
+import { plainText } from "../text";
 import type { MediaStatus } from "../../db/schema";
 
 const LISTS = ["playing", "completed", "backlog", "retired", "custom"] as const;
@@ -19,7 +21,17 @@ export type HltbGame = {
   list_custom?: number;
   invested_pro?: number;
   invested_sp?: number;
+  invested_co?: number;
+  invested_mp?: number;
+  play_count?: number;
+  comp_main?: number;
+  comp_plus?: number;
+  comp_100?: number;
+  comp_all?: number;
   review_score?: number;
+  review_score_g?: number;
+  review_notes?: string;
+  play_notes?: string;
   date_start?: string | null;
   date_complete?: string | null;
   date_added?: string | null;
@@ -144,6 +156,24 @@ export async function syncHltb(): Promise<{ processed: number; upserted: number 
         platform: game.platform,
         storefront: game.storefront,
         rawJson: game.raw,
+        detailsJson: serializeDetails(
+          compactDetails({
+            ...emptyDetails(),
+            platform: game.platform,
+            storefront: game.storefront,
+            playCount: game.raw.play_count ?? null,
+            playtimeMainMinutes: secondsToMinutes(game.raw.comp_main),
+            playtimeExtrasMinutes: secondsToMinutes(game.raw.comp_plus),
+            playtimeCompletionistMinutes: secondsToMinutes(game.raw.comp_100),
+            playtimeCoopMinutes: secondsToMinutes(game.raw.invested_co),
+            playtimeMultiplayerMinutes: secondsToMinutes(game.raw.invested_mp),
+            communityPlaytimeMinutes: secondsToMinutes(game.raw.comp_all),
+            communityScore: game.raw.review_score_g ?? null,
+            review: plainText(game.raw.review_notes) ?? plainText(game.raw.play_notes),
+            releaseDate: parseDate(game.raw.release_world),
+            userRating: game.raw.review_score ?? null,
+          }),
+        ),
         coverUrl: game.coverUrl,
       });
       upserted += 1;

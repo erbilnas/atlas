@@ -1,16 +1,21 @@
 ---
 import Base from "../layouts/Base.astro";
+import BarChart from "../components/BarChart.astro";
 import { coverUrl, getDashboard } from "../lib/queries";
+import { formatMinutes, formatStamp, statusLabel } from "../lib/labels";
 
 const dash = getDashboard();
 const ledger = [
   { href: "/games", index: "01", label: "GAMES", count: dash.counts.game },
-  { href: "/screen", index: "02", label: "MOVIES", count: dash.counts.movie },
-  { href: "/screen", index: "02", label: "SHOWS", count: dash.counts.show },
-  { href: "/books", index: "03", label: "BOOKS", count: dash.counts.book },
-  { href: "/boardgames", index: "04", label: "BOARD", count: dash.counts.boardgame },
-  { href: "/theater", index: "05", label: "THEATER", count: dash.counts.theater },
+  { href: "/movies", index: "02", label: "MOVIES", count: dash.counts.movie },
+  { href: "/tv", index: "03", label: "TV SHOWS", count: dash.counts.show },
+  { href: "/books", index: "04", label: "BOOKS", count: dash.counts.book },
+  { href: "/boardgames", index: "05", label: "BOARD GAMES", count: dash.counts.boardgame },
+  { href: "/theater", index: "06", label: "THEATER", count: dash.counts.theater },
 ];
+const lastSynced = formatStamp(dash.lastSynced) ?? "never";
+const playtime = formatMinutes(dash.stats.playtimeMinutes);
+const watchTime = formatMinutes(dash.stats.watchMinutes);
 ---
 
 <Base title="Overview" current="/">
@@ -22,6 +27,7 @@ const ledger = [
     <div class="overview-count">
       <strong>{String(dash.total).padStart(2, "0")}</strong>
       <span class="mono">items indexed</span>
+      <p class="meta last-sync">Last synced {lastSynced}</p>
     </div>
   </section>
 
@@ -35,6 +41,83 @@ const ledger = [
       ))
     }
   </nav>
+
+  <section class="dash-stats">
+    <div>
+      <span class="mono meta">Completed</span>
+      <strong>{dash.stats.completed}</strong>
+    </div>
+    <div>
+      <span class="mono meta">In progress</span>
+      <strong>{dash.stats.inProgress}</strong>
+    </div>
+    <div>
+      <span class="mono meta">Rated</span>
+      <strong>{dash.stats.rated}</strong>
+    </div>
+    {
+      playtime ? (
+        <div>
+          <span class="mono meta">Playtime</span>
+          <strong>{playtime}</strong>
+        </div>
+      ) : null
+    }
+    {
+      watchTime ? (
+        <div>
+          <span class="mono meta">Watch time</span>
+          <strong>{watchTime}</strong>
+        </div>
+      ) : null
+    }
+    {
+      dash.stats.pages > 0 ? (
+        <div>
+          <span class="mono meta">Pages</span>
+          <strong>{dash.stats.pages}</strong>
+        </div>
+      ) : null
+    }
+  </section>
+
+  <div class="dash-grid">
+    <section>
+      <div class="section-head">
+        <h2>By collection</h2>
+      </div>
+      <BarChart rows={dash.stats.categories.map((row) => ({ label: row.label, value: row.count }))} />
+    </section>
+    <section>
+      <div class="section-head">
+        <h2>By status</h2>
+      </div>
+      <BarChart rows={dash.stats.statuses.map((row) => ({ label: statusLabel(row.status), value: row.count }))} />
+    </section>
+    <section>
+      <div class="section-head">
+        <h2>Finished by month</h2>
+      </div>
+      <BarChart rows={dash.stats.months.map((row) => ({ label: row.month, value: row.count }))} />
+    </section>
+    <section>
+      <div class="section-head">
+        <h2>Ratings</h2>
+      </div>
+      <BarChart rows={dash.stats.ratings.map((row) => ({ label: row.label, value: row.count }))} />
+    </section>
+  </div>
+
+  {
+    dash.stats.genres.length > 0 ? (
+      <section>
+        <div class="section-head">
+          <h2>Top genres</h2>
+        </div>
+        <BarChart rows={dash.stats.genres.map((row) => ({ label: row.genre, value: row.count }))} />
+      </section>
+    ) : null
+  }
 
   <section>
     <div class="section-head">
@@ -52,7 +135,7 @@ const ledger = [
                 <img src={coverUrl(item.coverImageId)} alt="" />
               </div>
               <strong class="card-title">{item.title}</strong>
-              <div class="meta">{item.status}</div>
+              <div class="meta">{statusLabel(item.status)}</div>
             </a>
           ))}
         </div>
@@ -79,43 +162,6 @@ const ledger = [
               <div class="meta">{item.completedAt ?? "Completed"}</div>
             </a>
           ))}
-        </div>
-      )
-    }
-  </section>
-
-  <section>
-    <div class="section-head">
-      <h2>Latest sync</h2>
-      <span class="mono meta">{String(dash.completed).padStart(2, "0")} completed · {Math.round(dash.hours / 60)} h</span>
-    </div>
-    {
-      dash.syncs.length === 0 ? (
-        <p class="meta">No sync has run yet.</p>
-      ) : (
-        <div class="table-scroll">
-        <table class="ledger">
-          <thead>
-            <tr>
-              <th>Source</th>
-              <th>Status</th>
-              <th>Saved</th>
-              <th>Finished</th>
-            </tr>
-          </thead>
-          <tbody>
-            {dash.syncs.map((run) => (
-              <tr>
-                <td class="mono">{run.source}</td>
-                <td>
-                  <span class={run.status === "success" ? "badge" : "badge badge-muted"}>{run.status}</span>
-                </td>
-                <td class="mono">{run.itemsUpserted}</td>
-                <td class="mono">{run.finishedAt ? run.finishedAt.replace("T", " ").replace(/\.\d+Z$/, " UTC") : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
         </div>
       )
     }

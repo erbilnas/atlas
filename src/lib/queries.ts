@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { MediaType } from "../db/schema";
+import { aggregateDashboard, type DashboardStats } from "./dashboard";
+import { detailsFromSourceRaw, emptyDetails, mergeDetails, parseDetailsJson } from "./details";
 
 export type LibraryCard = {
   id: number;
@@ -82,17 +84,46 @@ export function listLibrary(types: MediaType[]): LibraryCard[] {
     });
 }
 
-export function getDashboard() {
+export function lastSyncedAt(): string | null {
+  const db = getDb();
+  const run = db
+    .select()
+    .from(schema.syncRuns)
+    .where(eq(schema.syncRuns.status, "success"))
+    .orderBy(desc(schema.syncRuns.id))
+    .limit(1)
+    .get();
+  return run?.finishedAt ?? null;
+}
+
+export function getDashboard(): {
+  counts: Record<MediaType, number>;
+  active: LibraryCard[];
+  recent: LibraryCard[];
+  hours: number;
+  completed: number;
+  total: number;
+  lastSynced: string | null;
+  stats: DashboardStats;
+} {
   const db = getDb();
   const items = db.select().from(schema.mediaItems).all();
+  const hidden = new Set(
+    db
+      .select()
+      .from(schema.userExtensions)
+      .all()
+      .filter((row) => row.isHidden)
+      .map((row) => row.mediaItemId),
+  );
+  const visible = items.filter((item) => !hidden.has(item.id));
   const counts = {
-    game: items.filter((item) => item.mediaType === "game").length,
-    book: items.filter((item) => item.mediaType === "book").length,
-    movie: items.filter((item) => item.mediaType === "movie").length,
-    show: items.filter((item) => item.mediaType === "show").length,
-    screen: items.filter((item) => item.mediaType === "movie" || item.mediaType === "show").length,
-    boardgame: items.filter((item) => item.mediaType === "boardgame").length,
-    theater: items.filter((item) => item.mediaType === "theater").length,
+    game: visible.filter((item) => item.mediaType === "game").length,
+    book: visible.filter((item) => item.mediaType === "book").length,
+    movie: visible.filter((item) => item.mediaType === "movie").length,
+    show: visible.filter((item) => item.mediaType === "show").length,
+    boardgame: visible.filter((item) => item.mediaType === "boardgame").length,
+    theater: visible.filter((item) => item.mediaType === "theater").length,
   };
   const active = listLibrary(["game", "book", "movie", "show", "boardgame", "theater"]).filter((item) =>
     ["playing", "watching", "reading"].includes(item.status),
@@ -101,10 +132,20 @@ export function getDashboard() {
     .filter((item) => item.status === "completed")
     .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""))
     .slice(0, 8);
-  const hours = items.reduce((sum, item) => sum + (item.playtimeMinutes ?? 0), 0);
-  const completed = items.filter((item) => item.status === "completed").length;
-  const syncs = db.select().from(schema.syncRuns).orderBy(desc(schema.syncRuns.id)).limit(8).all();
-  return { counts, active, recent, hours, completed, total: items.length, syncs };
+  const hours = visible.reduce((sum, item) => sum + (item.playtimeMinutes ?? 0), 0);
+  const completed = visible.filter((item) => item.status === "completed").length;
+  const stats = aggregateDashboard(
+    visible.map((item) => ({
+      mediaType: item.mediaType,
+      status: item.status,
+      rating: item.rating,
+      playtimeMinutes: item.playtimeMinutes,
+      completedAt: item.completedAt,
+      addedAt: item.addedAt,
+      detailsJson: item.detailsJson,
+    })),
+  );
+  return { counts, active, recent, hours, completed, total: visible.length, lastSynced: lastSyncedAt(), stats };
 }
 
 export function latestSyncAt(sources: string[]): string | null {
@@ -134,7 +175,26 @@ export function getItemBySlug(slug: string) {
     .from(schema.userExtensions)
     .where(eq(schema.userExtensions.mediaItemId, item.id))
     .get();
-  return { item, sources, achievements, extension };
+  let details = parseDetailsJson(item.detailsJson);
+  for (const source of sources) {
+    details = mergeDetails(detailsFromSourceRaw(source.source, source.rawJson), details);
+  }
+  const achievement = achievements.sort((a, b) => b.percent - a.percent)[0];
+  if (achievement) {
+    details = mergeDetails(details ?? emptyDetails(), {
+      ...emptyDetails(),
+      earnedAwards: achievement.earnedAwards,
+      totalAwards: achievement.totalAwards,
+      achievementPercent: achievement.percent,
+      earnedBronze: achievement.earnedBronze,
+      earnedSilver: achievement.earnedSilver,
+      earnedGold: achievement.earnedGold,
+      earnedPlatinum: achievement.earnedPlatinum,
+      lastPlayedAt: achievement.lastPlayedAt,
+      platform: details?.platform ?? achievement.platform,
+    });
+  }
+  return { item, sources, achievements, extension, details };
 }
 
 export function healthSnapshot() {

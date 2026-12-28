@@ -1,0 +1,35 @@
+---
+interface Row {
+  label: string;
+  value: number;
+}
+
+interface Props {
+  rows: Row[];
+  unit?: string;
+}
+
+const { rows, unit = "" } = Astro.props;
+const max = Math.max(...rows.map((row) => row.value), 1);
+---
+
+{
+  rows.length === 0 || rows.every((row) => row.value === 0) ? (
+    <p class="meta">No stored values for this chart yet.</p>
+  ) : (
+    <ol class="bar-chart">
+      {rows.map((row) => (
+        <li>
+          <span class="bar-label">{row.label}</span>
+          <span class="bar-track" aria-hidden="true">
+            <span class="bar-fill" style={`width:${Math.max((row.value / max) * 100, row.value > 0 ? 2 : 0)}%`} />
+          </span>
+          <span class="mono bar-value">
+            {row.value}
+            {unit}
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
+}

@@ -1,8 +1,10 @@
 import * as cheerio from "cheerio";
 import { config } from "../config";
+import { compactDetails, emptyDetails, serializeDetails } from "../details";
 import { fetchHtml } from "../http";
 import { clampRating } from "../normalize";
 import { upsertMediaFromSource } from "../store";
+import { plainText } from "../text";
 import type { MediaStatus } from "../../db/schema";
 
 export type ParsedPlay = {
@@ -12,6 +14,9 @@ export type ParsedPlay = {
   posterUrl: string | null;
   rating: number | null;
   ratingRaw: string | null;
+  userRating: number | null;
+  communityRating: number | null;
+  venue: string | null;
   status: MediaStatus;
 };
 
@@ -47,6 +52,9 @@ export function parseTiyatrolarHtml(html: string, status: MediaStatus): ParsedPl
       .filter((value) => Number.isFinite(value) && value > 0);
 
     const userOrCommunity = ratings.length > 1 ? ratings[ratings.length - 1] : ratings[0];
+    const community = ratings.length > 1 ? ratings[0] : ratings[0];
+    const user = ratings.length > 1 ? ratings[ratings.length - 1] : null;
+    const venue = plainText(item.find(".venue, .place, .theater-name").first().text());
     plays.push({
       externalId: playIdFromUrl(url),
       title,
@@ -54,6 +62,9 @@ export function parseTiyatrolarHtml(html: string, status: MediaStatus): ParsedPl
       posterUrl: upgradePoster(item.find("img").attr("src")),
       rating: userOrCommunity ? clampRating(userOrCommunity * 10) : null,
       ratingRaw: userOrCommunity ? String(userOrCommunity) : null,
+      userRating: user ?? null,
+      communityRating: community ?? null,
+      venue,
       status,
     });
   });
@@ -74,6 +85,14 @@ async function upsertPlay(play: ParsedPlay): Promise<void> {
     externalUrl: play.url,
     ratingRaw: play.ratingRaw,
     rawJson: play,
+    detailsJson: serializeDetails(
+      compactDetails({
+        ...emptyDetails(),
+        userRating: play.userRating,
+        communityRating: play.communityRating,
+        venue: play.venue,
+      }),
+    ),
     coverUrl: play.posterUrl,
   });
 }

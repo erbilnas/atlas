@@ -1,6 +1,8 @@
 import { parseCsv, unwrapGoodreadsValue } from "../csv";
+import { compactDetails, emptyDetails, serializeDetails } from "../details";
 import { clampRating, parseDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
+import { omitPrivateNotes, plainText } from "../text";
 import type { MediaStatus } from "../../db/schema";
 
 export type ParsedGoodreadsBook = {
@@ -16,6 +18,14 @@ export type ParsedGoodreadsBook = {
   dateAdded: string | null;
   status: MediaStatus;
   review: string | null;
+  publisher: string | null;
+  binding: string | null;
+  isbn: string | null;
+  yearPublished: number | null;
+  originalYear: number | null;
+  bookshelves: string | null;
+  readCount: number | null;
+  ownedCopies: number | null;
   raw: Record<string, string>;
 };
 
@@ -41,23 +51,34 @@ export function parseGoodreadsCsv(text: string): ParsedGoodreadsBook[] {
   return parseCsv(text)
     .filter((row) => row["Book Id"] && row.Title)
     .map((row) => {
-      const ratingValue = Number(row["My Rating"] ?? "0");
-      const isbn13 = unwrapGoodreadsValue(row.ISBN13) || unwrapGoodreadsValue(row.ISBN) || null;
-      const year = Number(row["Original Publication Year"] || row["Year Published"] || "");
+      const safe = omitPrivateNotes(row);
+      const ratingValue = Number(safe["My Rating"] ?? "0");
+      const isbn13 = unwrapGoodreadsValue(safe.ISBN13) || unwrapGoodreadsValue(safe.ISBN) || null;
+      const year = Number(safe["Original Publication Year"] || safe["Year Published"] || "");
+      const yearPublished = Number(safe["Year Published"] || "");
+      const originalYear = Number(safe["Original Publication Year"] || "");
       return {
-        externalId: row["Book Id"] ?? "",
-        title: row.Title ?? "",
-        author: [row.Author, row["Additional Authors"]].filter(Boolean).join(", "),
+        externalId: safe["Book Id"] ?? "",
+        title: safe.Title ?? "",
+        author: [safe.Author, safe["Additional Authors"]].filter(Boolean).join(", "),
         isbn13,
         rating: ratingValue > 0 ? clampRating(ratingValue * 20) : null,
         ratingRaw: ratingValue > 0 ? String(ratingValue) : null,
-        pages: Number(row["Number of Pages"] || "") || null,
+        pages: Number(safe["Number of Pages"] || "") || null,
         releaseYear: Number.isFinite(year) && year > 0 ? year : null,
-        dateRead: parseDate((row["Date Read"] ?? "").replaceAll("/", "-")),
-        dateAdded: parseDate((row["Date Added"] ?? "").replaceAll("/", "-")),
-        status: mapGoodreadsShelf(row["Exclusive Shelf"] ?? "to-read"),
-        review: row["My Review"] || null,
-        raw: row,
+        dateRead: parseDate((safe["Date Read"] ?? "").replaceAll("/", "-")),
+        dateAdded: parseDate((safe["Date Added"] ?? "").replaceAll("/", "-")),
+        status: mapGoodreadsShelf(safe["Exclusive Shelf"] ?? "to-read"),
+        review: plainText(safe["My Review"]),
+        publisher: plainText(safe.Publisher),
+        binding: plainText(safe.Binding),
+        isbn: isbn13,
+        yearPublished: Number.isFinite(yearPublished) && yearPublished > 0 ? yearPublished : null,
+        originalYear: Number.isFinite(originalYear) && originalYear > 0 ? originalYear : null,
+        bookshelves: plainText([safe.Bookshelves, safe["Exclusive Shelf"]].filter(Boolean).join(" · ")),
+        readCount: Number(safe["Read Count"] || "") || null,
+        ownedCopies: Number(safe["Owned Copies"] || "") || null,
+        raw: safe,
       };
     });
 }
@@ -88,6 +109,25 @@ export async function importGoodreadsCsv(text: string): Promise<{ processed: num
       externalUrl: `https://www.goodreads.com/book/show/${book.externalId}`,
       ratingRaw: book.ratingRaw,
       rawJson: { ...book.raw, review: book.review, pages: book.pages },
+      detailsJson: serializeDetails(
+        compactDetails({
+          ...emptyDetails(),
+          authors: book.author || null,
+          isbn: book.isbn,
+          publisher: book.publisher,
+          binding: book.binding,
+          pages: book.pages,
+          yearPublished: book.yearPublished,
+          originalYear: book.originalYear,
+          dateRead: book.dateRead,
+          dateAdded: book.dateAdded,
+          bookshelves: book.bookshelves,
+          review: book.review,
+          readCount: book.readCount,
+          ownedCopies: book.ownedCopies,
+          userRating: book.ratingRaw ? Number(book.ratingRaw) : null,
+        }),
+      ),
       coverUrl: goodreadsCoverUrl(book.isbn13),
     });
     upserted += 1;

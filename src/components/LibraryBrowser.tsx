@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { LibraryCard } from "../lib/queries";
 import type { MediaType } from "../db/schema";
+import { statusLabel } from "../lib/labels";
 
 export type LibraryTab = {
   id: string;
@@ -48,7 +49,7 @@ function matchesTab(item: LibraryCard, tab: LibraryTab | undefined): boolean {
 
 function metaLine(item: LibraryCard): string {
   return [
-    item.platform || item.subtitle || item.status,
+    item.platform || item.subtitle || statusLabel(item.status),
     item.rating ? String(item.rating) : null,
     item.earnedAwards != null && item.totalAwards != null ? `${item.earnedAwards}/${item.totalAwards}` : null,
     item.achievementPercent != null ? `${item.achievementPercent}%` : null,
@@ -133,7 +134,7 @@ export default function LibraryBrowser({
           <select value={type} onChange={(event) => setType(event.target.value)} aria-label="Type">
             <option value="all">All</option>
             <option value="movie">Movies</option>
-            <option value="show">Shows</option>
+            <option value="show">TV shows</option>
           </select>
         ) : null}
         {ratingFilter ? (
@@ -182,7 +183,7 @@ export default function LibraryBrowser({
                   <a href={`/item/${item.slug}`}>{item.title}</a>
                 </td>
                 <td>
-                  <span className={item.platinum ? "badge badge-accent" : "badge badge-muted"}>{item.status}</span>
+                  <span className={item.platinum ? "badge badge-accent" : "badge badge-muted"}>{statusLabel(item.status)}</span>
                 </td>
                 <td className="mono">{item.releaseYear ?? "—"}</td>
                 <td className="mono">{item.rating ?? "—"}</td>
