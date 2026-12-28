@@ -11,6 +11,10 @@ interface ImportMetaEnv {
   readonly BGG_USERNAME?: string;
   readonly BGG_API_TOKEN?: string;
   readonly TIYATROLAR_USERNAME?: string;
+  readonly STEAM_ID?: string;
+  readonly STEAM_API_KEY?: string;
+  readonly ATLAS_SYNC_SCHEDULE?: string;
+  readonly ATLAS_SYNC_INTERVAL_HOURS?: string;
   readonly GITHUB_CLIENT_ID?: string;
   readonly GITHUB_CLIENT_SECRET?: string;
   readonly GITHUB_ADMIN_LOGIN?: string;

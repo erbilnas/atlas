@@ -1,0 +1,37 @@
+{
+  "response": {
+    "game_count": 4,
+    "games": [
+      {
+        "appid": 1145360,
+        "name": "Hades",
+        "playtime_forever": 1840,
+        "playtime_2weeks": 90,
+        "img_icon_url": "9d806bcf00e363c1acf6dc433e08451cafef4314",
+        "rtime_last_played": 1735689600
+      },
+      {
+        "appid": 367520,
+        "name": "Hollow Knight",
+        "playtime_forever": 620,
+        "playtime_2weeks": 0,
+        "img_icon_url": "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+        "rtime_last_played": 1700000000
+      },
+      {
+        "appid": 504230,
+        "name": "Celeste",
+        "playtime_forever": 0,
+        "playtime_2weeks": 0,
+        "img_icon_url": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rtime_last_played": 0
+      },
+      {
+        "appid": 999001,
+        "name": "Unknown Atlas Fixture Game",
+        "playtime_forever": 15,
+        "rtime_last_played": 1710000000
+      }
+    ]
+  }
+}

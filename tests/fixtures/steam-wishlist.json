@@ -1,0 +1,41 @@
+{
+  "response": {
+    "items": [
+      {
+        "appid": 9500,
+        "priority": 0,
+        "date_added": 1715547095
+      },
+      {
+        "appid": 311810,
+        "priority": 0,
+        "date_added": 1797413532
+      },
+      {
+        "appid": 388860,
+        "priority": 0,
+        "date_added": 1670770709
+      },
+      {
+        "appid": 443190,
+        "priority": 0,
+        "date_added": 1624176429
+      },
+      {
+        "appid": 612400,
+        "priority": 0,
+        "date_added": 1528414410
+      },
+      {
+        "appid": 792380,
+        "priority": 0,
+        "date_added": 1614262643
+      },
+      {
+        "appid": 45760,
+        "priority": 0,
+        "date_added": 1542711071
+      }
+    ]
+  }
+}

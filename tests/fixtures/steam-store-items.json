@@ -1,0 +1,213 @@
+{
+  "response": {
+    "store_items": [
+      {
+        "item_type": 0,
+        "id": 9500,
+        "success": 1,
+        "visible": true,
+        "name": "Gish",
+        "appid": 9500,
+        "store_url_path": "app/9500/Gish",
+        "assets": {
+          "asset_url_format": "steam/apps/9500/${FILENAME}?t=1580493559",
+          "small_capsule": "capsule_231x87.jpg",
+          "header": "header.jpg",
+          "header_2x": "header.jpg",
+          "library_capsule": "library_600x900.jpg",
+          "library_capsule_2x": "library_600x900_2x.jpg",
+          "library_hero": "library_hero.jpg",
+          "community_icon": "0334e0a93e1c24b51eb5159017c9da4608203dc4",
+          "page_background_path": "app/9500?t=1580493559",
+          "last_modified": 1580493559
+        },
+        "release": {
+          "steam_release_date": 1184954400,
+          "original_release_date": 1083654000
+        }
+      },
+      {
+        "item_type": 0,
+        "id": 311810,
+        "success": 1,
+        "visible": true,
+        "name": "Operation: Black Mesa",
+        "appid": 311810,
+        "store_url_path": "app/311810/Operation_Black_Mesa",
+        "assets": {
+          "asset_url_format": "steam/apps/311810/${FILENAME}?t=1772648303",
+          "main_capsule": "0377af5f099e48b27020299edf0de1196313e788/capsule_616x353.jpg",
+          "main_capsule_2x": "0377af5f099e48b27020299edf0de1196313e788/capsule_616x353_2x.jpg",
+          "small_capsule": "4edd2ed7da6562f974cf48cc3baf2f11f4e3e789/capsule_231x87.jpg",
+          "small_capsule_2x": "4edd2ed7da6562f974cf48cc3baf2f11f4e3e789/capsule_231x87_2x.jpg",
+          "header": "header.jpg",
+          "header_2x": "header_2x.jpg",
+          "page_background": "page_bg_generated_v6b.jpg",
+          "hero_capsule": "e19460d40aafeb5aa782b805c6e63c3afd365df3/hero_capsule.jpg",
+          "hero_capsule_2x": "e19460d40aafeb5aa782b805c6e63c3afd365df3/hero_capsule_2x.jpg",
+          "library_capsule": "c1c2d37c5005a61c4e482af8db8aea4e7a715378/library_600x900.jpg",
+          "library_capsule_2x": "c1c2d37c5005a61c4e482af8db8aea4e7a715378/library_600x900_2x.jpg",
+          "library_hero": "library_hero.jpg",
+          "community_icon": "f9cc16ad82f004fb9602ef737d036904efd87417",
+          "page_background_path": "app/311810?t=1772648303",
+          "raw_page_background": "page_bg_raw.jpg",
+          "last_modified": 1772648303
+        },
+        "release": {
+          "is_coming_soon": true,
+          "custom_release_date_message": "To be announced",
+          "coming_soon_display": "text_tba"
+        }
+      },
+      {
+        "item_type": 0,
+        "id": 388860,
+        "success": 1,
+        "visible": true,
+        "name": "Judas",
+        "appid": 388860,
+        "store_url_path": "app/388860/Judas",
+        "assets": {
+          "asset_url_format": "steam/apps/388860/${FILENAME}?t=1796959613",
+          "main_capsule": "9a88a403904819b990bf02314e65029a56c10010/capsule_616x353.jpg",
+          "main_capsule_2x": "9a88a403904819b990bf02314e65029a56c10010/capsule_616x353_2x.jpg",
+          "small_capsule": "5b69d02005995a12ebd62a7cec68e74f49ff3a7a/capsule_231x87.jpg",
+          "small_capsule_2x": "5b69d02005995a12ebd62a7cec68e74f49ff3a7a/capsule_231x87_2x.jpg",
+          "header": "93e7815cd551e5e796310ae2a8c6efd980b463dc/header.jpg",
+          "header_2x": "93e7815cd551e5e796310ae2a8c6efd980b463dc/header_2x.jpg",
+          "hero_capsule": "93e6c2805129f40f108f05da9e54677d91154e33/hero_capsule.jpg",
+          "hero_capsule_2x": "93e6c2805129f40f108f05da9e54677d91154e33/hero_capsule_2x.jpg",
+          "library_capsule": "a2017f92bb8870bdcff8866bbc8bb6514233aacb/library_capsule.jpg",
+          "library_capsule_2x": "a2017f92bb8870bdcff8866bbc8bb6514233aacb/library_capsule_2x.jpg",
+          "library_hero": "ec8290db56aa814688d10a49b50471f99ebca6e8/library_hero.jpg",
+          "library_hero_2x": "ec8290db56aa814688d10a49b50471f99ebca6e8/library_hero_2x.jpg",
+          "community_icon": "4759d0e88611035ea9d0263dbc595e8185cd0c22",
+          "page_background_path": "app/388860?t=1796959613",
+          "last_modified": 1796959613
+        },
+        "release": {
+          "steam_release_date": 1830240000,
+          "is_coming_soon": true,
+          "coming_soon_display": "date_year"
+        }
+      },
+      {
+        "item_type": 0,
+        "id": 443190,
+        "success": 1,
+        "visible": true,
+        "name": "Project Haven",
+        "appid": 443190,
+        "store_url_path": "app/443190/Project_Haven",
+        "assets": {
+          "asset_url_format": "steam/apps/443190/${FILENAME}?t=1760192573",
+          "main_capsule": "capsule_616x353.jpg",
+          "small_capsule": "capsule_231x87.jpg",
+          "header": "header.jpg",
+          "page_background": "page_bg_generated_v6b.jpg",
+          "hero_capsule": "hero_capsule.jpg",
+          "library_capsule": "library_600x900.jpg",
+          "library_capsule_2x": "library_600x900_2x.jpg",
+          "library_hero": "library_hero.jpg",
+          "library_hero_2x": "library_hero_2x.jpg",
+          "community_icon": "6ec64305bce225951e1703f04596b143a3e63715",
+          "page_background_path": "app/443190?t=1760192573",
+          "raw_page_background": "page_bg_raw.jpg",
+          "last_modified": 1760192573
+        },
+        "release": {
+          "is_coming_soon": true,
+          "custom_release_date_message": "Coming soon",
+          "coming_soon_display": "text_comingsoon"
+        }
+      },
+      {
+        "item_type": 0,
+        "id": 612400,
+        "success": 1,
+        "visible": true,
+        "name": "The Last Night",
+        "appid": 612400,
+        "store_url_path": "app/612400/The_Last_Night",
+        "assets": {
+          "asset_url_format": "steam/apps/612400/${FILENAME}?t=1776477796",
+          "main_capsule": "db079acb3478a5711d25779ba1ff7971d3504b82/capsule_616x353.jpg",
+          "main_capsule_2x": "db079acb3478a5711d25779ba1ff7971d3504b82/capsule_616x353_2x.jpg",
+          "small_capsule": "33bf112a83537855f9abaa830599d3ec93a03bed/capsule_231x87.jpg",
+          "small_capsule_2x": "33bf112a83537855f9abaa830599d3ec93a03bed/capsule_231x87_2x.jpg",
+          "header": "c6ec1628b962d5bed35d3851d79a4ec4931c18e2/header.jpg",
+          "header_2x": "c6ec1628b962d5bed35d3851d79a4ec4931c18e2/header_2x.jpg",
+          "hero_capsule": "d1f0de18e088ff49e1ef36eb6b842dc757580e29/hero_capsule.jpg",
+          "hero_capsule_2x": "d1f0de18e088ff49e1ef36eb6b842dc757580e29/hero_capsule_2x.jpg",
+          "library_capsule": "48994eba44e6cc6aaf3523f5d8a12bfd1eb78587/library_capsule.jpg",
+          "library_capsule_2x": "48994eba44e6cc6aaf3523f5d8a12bfd1eb78587/library_capsule_2x.jpg",
+          "library_hero": "d73bc91920d2227c8d639f6a3b222d07663d55aa/library_hero.jpg",
+          "library_hero_2x": "d73bc91920d2227c8d639f6a3b222d07663d55aa/library_hero_2x.jpg",
+          "community_icon": "24568c5da108d6fa9aa899667421d3c10faddfd6",
+          "page_background_path": "app/612400?t=1776477796",
+          "last_modified": 1776477796
+        },
+        "release": {
+          "is_coming_soon": true,
+          "custom_release_date_message": "To be announced",
+          "coming_soon_display": "text_tba"
+        }
+      },
+      {
+        "item_type": 0,
+        "id": 792380,
+        "success": 1,
+        "visible": true,
+        "name": "Survival Journals",
+        "appid": 792380,
+        "store_url_path": "app/792380/Survival_Journals",
+        "assets": {
+          "asset_url_format": "steam/apps/792380/${FILENAME}?t=1640813306",
+          "main_capsule": "capsule_616x353.jpg",
+          "small_capsule": "capsule_231x87.jpg",
+          "header": "header.jpg",
+          "header_2x": "header.jpg",
+          "hero_capsule": "hero_capsule.jpg",
+          "library_capsule": "library_600x900.jpg",
+          "library_capsule_2x": "library_600x900_2x.jpg",
+          "library_hero": "library_hero.jpg",
+          "library_hero_2x": "library_hero_2x.jpg",
+          "community_icon": "1867234081fd91ea88d8ba7f91a89fc0d1d8f72c",
+          "page_background_path": "app/792380?t=1640813306",
+          "last_modified": 1640813306
+        },
+        "release": {
+          "is_coming_soon": true,
+          "custom_release_date_message": "Coming soon",
+          "coming_soon_display": "text_comingsoon",
+          "is_early_access": true
+        }
+      },
+      {
+        "item_type": 0,
+        "id": 45760,
+        "success": 1,
+        "visible": true,
+        "name": "Ultra Street Fighter\u00ae IV",
+        "appid": 45760,
+        "store_url_path": "app/45760/Ultra_Street_Fighter_IV",
+        "assets": {
+          "asset_url_format": "steam/apps/45760/${FILENAME}?t=1793843026",
+          "main_capsule": "capsule_616x353.jpg",
+          "small_capsule": "capsule_231x87.jpg",
+          "header": "header.jpg",
+          "library_capsule": "library_600x900.jpg",
+          "library_capsule_2x": "library_600x900_2x.jpg",
+          "library_hero": "library_hero.jpg",
+          "community_icon": "473fcea2eb516528608dff7f9e3e61009d76a282",
+          "page_background_path": "app/45760?t=1793843026",
+          "last_modified": 1793843026
+        },
+        "release": {
+          "steam_release_date": 0,
+          "original_release_date": 1407394800
+        }
+      }
+    ]
+  }
+}

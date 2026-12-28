@@ -6,6 +6,7 @@ import { principalCrew } from "../../lib/details";
 import { achievementSummary, buildItemFacts } from "../../lib/item-facts";
 import { titleCaseLabel } from "../../lib/text";
 import { hydrateTraktItem } from "../../lib/trakt-hydrate";
+import { steamLibraryForItem } from "../../lib/steam";
 import type { MediaType } from "../../db/schema";
 
 const slug = Astro.params.slug ?? "";
@@ -46,6 +47,7 @@ function collectionFor(mediaType: MediaType) {
 }
 
 const collection = collectionFor(item.mediaType);
+const steamRows = item.mediaType === "game" ? steamLibraryForItem(item.id) : [];
 const hoursMinutes = item.playtimeMinutes
   ? (item.playtimeMinutes ?? 0) + (extension?.extraPlaytimeMinutes ?? 0)
   : extension?.extraPlaytimeMinutes ?? null;
@@ -63,6 +65,7 @@ const facts = buildItemFacts({
   addedAt: item.addedAt,
   rating,
   playtimeMinutes: hoursMinutes,
+  steamPlaytimes: steamRows.map((row) => row.playtimeMinutes),
   details,
   sources,
   hasSeasonProgress,
@@ -93,7 +96,7 @@ const hasDetails = facts.details.length > 0 || facts.playstyles.length > 0;
         ) : null
       }
       {
-        facts.sources.length > 0 ? (
+        facts.sources.length > 0 || steamRows.length > 0 ? (
           <ul class="item-sources">
             {facts.sources.map((source) => (
               <li>
@@ -105,6 +108,11 @@ const hasDetails = facts.details.length > 0 || facts.playstyles.length > 0;
                     {source.fallback ? ` · ${source.fallback}` : ""}
                   </span>
                 )}
+              </li>
+            ))}
+            {steamRows.map((row) => (
+              <li>
+                {row.storeUrl ? <a href={row.storeUrl}>View on Steam</a> : <span class="mono">Steam</span>}
               </li>
             ))}
           </ul>

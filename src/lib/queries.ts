@@ -411,7 +411,7 @@ export function healthSnapshot() {
     counts[item.mediaType] = (counts[item.mediaType] ?? 0) + 1;
   }
   const latest: Record<string, string | null> = {};
-  for (const source of ["hltb", "exophase", "trakt", "goodreads", "bgg", "tiyatrolar"]) {
+  for (const source of ["hltb", "exophase", "trakt", "goodreads", "bgg", "tiyatrolar", "steam"]) {
     const run = db
       .select()
       .from(schema.syncRuns)
