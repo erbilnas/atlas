@@ -9,7 +9,8 @@ import { parseGoodreadsCsv } from "../src/lib/connectors/goodreads";
 import { parseHltbPayload } from "../src/lib/connectors/hltb";
 import { parseTiyatrolarHtml } from "../src/lib/connectors/tiyatrolar";
 import { findGameMatch } from "../src/lib/matching";
-import { parseWatchedMovies } from "../src/lib/connectors/trakt";
+import { parseWatchedMovies, parseWatchedShows } from "../src/lib/connectors/trakt";
+import { omitPrivateNotes } from "../src/lib/text";
 
 const fixtures = path.resolve("tests/fixtures");
 
@@ -38,7 +39,10 @@ describe("source parsers", () => {
     expect(books).toHaveLength(4);
     expect(books[0]?.rating).toBe(95);
     expect(books[0]?.isbn13).toBe("9780441478125");
+    expect(books[0]?.publisher).toBe("Ace");
+    expect(books[0]?.pages).toBe(304);
     expect(books[0]?.status).toBe("completed");
+    expect(books[0]?.raw["Private Notes"]).toBeUndefined();
     expect(books[1]?.status).toBe("reading");
     expect(books[2]?.status).toBe("backlog");
     expect(books[3]?.status).toBe("retired");
@@ -50,6 +54,8 @@ describe("source parsers", () => {
     expect(plays).toHaveLength(3);
     expect(plays[0]?.title).toBe("Dogu Ekspresinde Cinayet");
     expect(plays[0]?.rating).toBe(60);
+    expect(plays[0]?.communityRating).toBe(8.1);
+    expect(plays[0]?.userRating).toBe(6);
     expect(plays[0]?.posterUrl).toContain("dogu-ekspresinde-cinayet.jpg");
     expect(plays[1]?.rating).toBeNull();
     expect(plays[2]?.rating).toBe(91);
@@ -61,6 +67,10 @@ describe("source parsers", () => {
     expect(games[0]?.title).toBe("Gloomhaven");
     expect(games[0]?.rating).toBe(92);
     expect(games[0]?.status).toBe("completed");
+    expect(games[0]?.minPlayers).toBe(1);
+    expect(games[0]?.maxPlayers).toBe(4);
+    expect(games[0]?.playingTime).toBe(120);
+    expect(games[0]?.communityAverage).toBe(8.6);
     expect(games[1]?.rating).toBeNull();
     expect(plays[0]?.objectId).toBe("174430");
   });
@@ -102,4 +112,36 @@ describe("source parsers", () => {
     expect(items[0]?.externalId).toBe("movie:1");
     expect(items[0]?.status).toBe("completed");
   });
+
+  it("marks incomplete TV shows as in progress and ignores specials", () => {
+    const items = parseWatchedShows([
+      {
+        last_watched_at: "2026-05-01T00:00:00.000Z",
+        show: {
+          title: "Severance",
+          year: 2022,
+          ids: { trakt: 9, tmdb: 95396, slug: "severance" },
+          aired_episodes: 19,
+          overview: "Mark leads a team.",
+          network: "Apple TV+",
+          genres: ["drama"],
+          runtime: 50,
+        },
+        seasons: [
+          { number: 0, episodes: [{ number: 1 }] },
+          { number: 1, episodes: [{ number: 1 }, { number: 2 }] },
+        ],
+      },
+    ]);
+    expect(items[0]?.status).toBe("watching");
+    expect(items[0]?.details?.watchedEpisodes).toBe(2);
+    expect(items[0]?.details?.remainingEpisodes).toBe(17);
+    expect(items[0]?.details?.network).toBe("Apple TV+");
+  });
+
+  it("strips Goodreads private notes from stored rows", () => {
+    const safe = omitPrivateNotes({ Title: "Dune", "Private Notes": "secret" });
+    expect(safe).toEqual({ Title: "Dune" });
+  });
 });
+

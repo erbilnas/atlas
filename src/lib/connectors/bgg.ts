@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 import { config } from "../config";
+import { compactDetails, emptyDetails, serializeDetails } from "../details";
 import { sleep } from "../http";
 import { clampRating } from "../normalize";
 import { upsertMediaFromSource } from "../store";
@@ -14,6 +15,13 @@ export type ParsedBggGame = {
   ratingRaw: string | null;
   playCount: number;
   coverUrl: string | null;
+  minPlayers: number | null;
+  maxPlayers: number | null;
+  minPlaytime: number | null;
+  maxPlaytime: number | null;
+  playingTime: number | null;
+  communityAverage: number | null;
+  rank: number | null;
 };
 
 export type ParsedBggPlay = {
@@ -60,6 +68,9 @@ export function parseBggCollection(xml: string): ParsedBggGame[] {
     let status: MediaStatus = "backlog";
     if (playCount > 0) status = "completed";
     else if (wishlist || wantToPlay) status = "backlog";
+    const stats = item.find("stats").first();
+    const average = Number(stats.find("rating > average").attr("value") ?? "");
+    const rankValue = Number(stats.find("rating ranks rank[name='boardgame']").attr("value") ?? "");
     games.push({
       externalId,
       title,
@@ -69,6 +80,13 @@ export function parseBggCollection(xml: string): ParsedBggGame[] {
       ratingRaw: ratingRaw && ratingRaw !== "N/A" ? ratingRaw : null,
       playCount,
       coverUrl: item.find("image").first().text().trim() || item.find("thumbnail").first().text().trim() || null,
+      minPlayers: Number(stats.attr("minplayers") || "") || null,
+      maxPlayers: Number(stats.attr("maxplayers") || "") || null,
+      minPlaytime: Number(stats.attr("minplaytime") || "") || null,
+      maxPlaytime: Number(stats.attr("maxplaytime") || "") || null,
+      playingTime: Number(stats.attr("playingtime") || "") || null,
+      communityAverage: Number.isFinite(average) && average > 0 ? average : null,
+      rank: Number.isFinite(rankValue) && rankValue > 0 ? rankValue : null,
     });
   });
   return games;
@@ -137,6 +155,21 @@ export async function syncBgg(): Promise<{ processed: number; upserted: number; 
       externalUrl: `https://boardgamegeek.com/boardgame/${game.externalId}`,
       ratingRaw: game.ratingRaw,
       rawJson: { game, plays: gamePlays },
+      detailsJson: serializeDetails(
+        compactDetails({
+          ...emptyDetails(),
+          playCount: game.playCount || gamePlays.length || null,
+          minPlayers: game.minPlayers,
+          maxPlayers: game.maxPlayers,
+          minPlaytime: game.minPlaytime,
+          maxPlaytime: game.maxPlaytime,
+          playingTime: game.playingTime,
+          communityAverage: game.communityAverage,
+          communityRating: game.communityAverage,
+          rank: game.rank,
+          playLog: gamePlays.map((play) => ({ date: play.date, quantity: play.quantity })),
+        }),
+      ),
       coverUrl: game.coverUrl,
     });
     upserted += 1;

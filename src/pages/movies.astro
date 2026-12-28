@@ -1,0 +1,23 @@
+---
+import Base from "../layouts/Base.astro";
+import CatalogHeader from "../components/CatalogHeader.astro";
+import LibraryBrowser from "../components/LibraryBrowser";
+import { latestSyncAt, listLibrary } from "../lib/queries";
+
+const items = listLibrary(["movie"]);
+---
+
+<Base title="Movies" current="/movies">
+  <CatalogHeader index="02" title="MOVIES" count={items.length} lastSync={latestSyncAt(["trakt"])} />
+  <LibraryBrowser
+    client:load
+    items={items}
+    ratingFilter
+    empty="No movies yet. Add TRAKT_CLIENT_ID and sync from Admin."
+    tabs={[
+      { id: "all", label: "All" },
+      { id: "completed", label: "Watched", status: "completed" },
+      { id: "watchlist", label: "Watchlist", status: "watchlist" },
+    ]}
+  />
+</Base>

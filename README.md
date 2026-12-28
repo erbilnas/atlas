@@ -1,6 +1,6 @@
 # Atlas
 
-Atlas is a personal media hub for `atlas.erbilnas.com`. It aggregates games, books, movies, TV, board games, and theater into one local library.
+Atlas is a personal media hub for `atlas.erbilnas.com`. It aggregates games, books, movies, TV shows, board games, and theater into one local library. `/movies` and `/tv` are separate collections. `/screen` redirects to `/movies`.
 
 ## Sources
 
@@ -9,7 +9,7 @@ Atlas is a personal media hub for `atlas.erbilnas.com`. It aggregates games, boo
 | Games | HowLongToBeat | Library lists, playtime, ratings, covers |
 | Achievements | Exophase | Linked onto games by normalized title |
 | Books | Goodreads CSV | CLI import or admin upload |
-| Movies and TV | Trakt.tv + TMDB | Public sync is used until Trakt OAuth is connected. After `/admin` OAuth, Atlas reads the complete library from `/sync/*`. Skipped when `TRAKT_CLIENT_ID` is missing |
+| Movies and TV shows | Trakt.tv + TMDB | Public sync is used until Trakt OAuth is connected. After `/admin` OAuth, Atlas reads the complete library from `/sync/*`. Watched TV shows use `extended=full,progress` so season and episode progress can mark unfinished series as in progress. Cast, crew, and full season catalogs hydrate when an item page opens, with a short timeout, in-flight deduplication, and a global rate limit. A small post-sync backfill fills in-progress TV shows first. Hydrated season data is kept across syncs unless `last_watched_at`, `last_updated_at`, or `aired_episodes` changes. Skipped when `TRAKT_CLIENT_ID` is missing |
 | Board games | BoardGameGeek XML API2 | Skipped when `BGG_API_TOKEN` is missing |
 | Theater | tiyatrolar.com.tr | Public watched and watchlist pages. Admin HTML import is available if the live fetch is blocked |
 

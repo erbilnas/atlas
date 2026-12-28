@@ -1,14 +1,34 @@
 ---
 import Base from "../../layouts/Base.astro";
 import { coverUrl, getItemBySlug } from "../../lib/queries";
+import {
+  countryName,
+  formatCommunityRating,
+  formatMinutes,
+  formatVotes,
+  languageName,
+  sourceLabel,
+  statusLabel,
+  typeLabel,
+} from "../../lib/labels";
+import { titleCaseLabel } from "../../lib/text";
+import { hydrateTraktItem } from "../../lib/trakt-hydrate";
 import type { MediaType } from "../../db/schema";
 
 const slug = Astro.params.slug ?? "";
-const detail = getItemBySlug(slug);
+let detail = getItemBySlug(slug);
 if (!detail) {
   return Astro.redirect("/");
 }
-const { item, sources, achievements, extension } = detail;
+if (detail.item.primarySource === "trakt" || detail.sources.some((source) => source.source === "trakt")) {
+  try {
+    await hydrateTraktItem(detail.item.id);
+  } catch {
+    // Hydration failures must not take down the item page.
+  }
+  detail = getItemBySlug(slug) ?? detail;
+}
+const { item, sources, achievements, extension, details } = detail;
 const tags = extension?.tagsJson ? (JSON.parse(extension.tagsJson) as string[]) : [];
 
 function collectionFor(mediaType: MediaType) {
@@ -16,14 +36,15 @@ function collectionFor(mediaType: MediaType) {
     case "game":
       return { href: "/games", label: "01 / GAMES" };
     case "movie":
+      return { href: "/movies", label: "02 / MOVIES" };
     case "show":
-      return { href: "/screen", label: "02 / SCREEN" };
+      return { href: "/tv", label: "03 / TV SHOWS" };
     case "book":
-      return { href: "/books", label: "03 / BOOKS" };
+      return { href: "/books", label: "04 / BOOKS" };
     case "boardgame":
-      return { href: "/boardgames", label: "04 / BOARD" };
+      return { href: "/boardgames", label: "05 / BOARD GAMES" };
     case "theater":
-      return { href: "/theater", label: "05 / THEATER" };
+      return { href: "/theater", label: "06 / THEATER" };
     default: {
       const exhaustive: never = mediaType;
       return exhaustive;
@@ -32,10 +53,80 @@ function collectionFor(mediaType: MediaType) {
 }
 
 const collection = collectionFor(item.mediaType);
-const hours = item.playtimeMinutes
-  ? Math.round(((item.playtimeMinutes ?? 0) + (extension?.extraPlaytimeMinutes ?? 0)) / 60)
-  : null;
+const hoursMinutes = item.playtimeMinutes
+  ? (item.playtimeMinutes ?? 0) + (extension?.extraPlaytimeMinutes ?? 0)
+  : extension?.extraPlaytimeMinutes ?? null;
 const rating = extension?.customRating ?? item.rating;
+const facts: Array<{ label: string; value: string }> = [];
+
+function addFact(label: string, value: string | number | null | undefined) {
+  if (value == null || value === "") return;
+  facts.push({ label, value: String(value) });
+}
+
+function positive(value: number | null | undefined): number | null {
+  return value != null && value > 0 ? value : null;
+}
+
+addFact("Type", typeLabel(item.mediaType));
+addFact("Status", statusLabel(item.status));
+addFact("Year", item.releaseYear);
+addFact("Rating", rating);
+addFact("Playtime", formatMinutes(hoursMinutes));
+addFact("Runtime", formatMinutes(details?.runtimeMinutes));
+addFact("Network", details?.network);
+addFact("Air status", titleCaseLabel(details?.airStatus));
+addFact("Certification", details?.certification);
+addFact("Released", details?.releaseDate);
+addFact("Country", countryName(details?.country));
+addFact("Language", languageName(details?.language));
+addFact("Community rating", formatCommunityRating(details?.communityRating));
+addFact("Votes", formatVotes(details?.votes));
+addFact("Plays", positive(details?.plays ?? details?.playCount));
+addFact("Last watched", details?.lastWatchedAt);
+addFact("Episodes watched", details?.watchedEpisodes);
+addFact("Episodes aired", details?.airedEpisodes);
+addFact("Episodes left", details?.remainingEpisodes);
+addFact("Platform", details?.platform ?? sources[0]?.platform);
+addFact("Storefront", details?.storefront ?? sources[0]?.storefront);
+addFact("Game type", titleCaseLabel(details?.gameType));
+addFact("Started", item.startedAt);
+addFact("Main story", formatMinutes(details?.playtimeMainMinutes));
+addFact("Main + extras", formatMinutes(details?.playtimeExtrasMinutes));
+addFact("Completionist", formatMinutes(details?.playtimeCompletionistMinutes));
+addFact("Co-op", formatMinutes(details?.playtimeCoopMinutes));
+addFact("Multiplayer", formatMinutes(details?.playtimeMultiplayerMinutes));
+addFact("Community time", formatMinutes(details?.communityPlaytimeMinutes));
+addFact("Community extras", formatMinutes(details?.communityPlusMinutes));
+addFact("Community score", positive(details?.communityScore));
+addFact("Authors", details?.authors ?? (item.mediaType === "book" ? item.subtitle : null));
+addFact("Publisher", details?.publisher);
+addFact("Binding", details?.binding);
+addFact("ISBN", details?.isbn);
+addFact("Pages", details?.pages);
+addFact("Published", details?.yearPublished);
+addFact("Original year", details?.originalYear);
+addFact("Date read", details?.dateRead);
+if (item.primarySource !== "trakt") {
+  addFact("Date added", details?.dateAdded ?? item.addedAt);
+}
+addFact("Shelves", details?.bookshelves);
+addFact("Read count", positive(details?.readCount));
+addFact("Owned copies", positive(details?.ownedCopies));
+addFact("Players", details?.minPlayers && details?.maxPlayers ? `${details.minPlayers}–${details.maxPlayers}` : details?.maxPlayers);
+addFact("Play time", details?.playingTime ? `${details.playingTime} min` : null);
+addFact("BGG average", formatCommunityRating(details?.communityAverage));
+addFact("BGG rank", details?.rank);
+addFact("Weight", details?.weight);
+if (rating == null) addFact("Your rating", details?.userRating);
+addFact("Awards", details?.earnedAwards != null && details?.totalAwards != null ? `${details.earnedAwards}/${details.totalAwards}` : null);
+addFact("Achievement", details?.achievementPercent != null ? `${details.achievementPercent}%` : null);
+addFact("Last played", details?.lastPlayedAt);
+
+const seasons = (details?.seasons ?? []).filter((season) => season.number !== 0);
+const specials = (details?.seasons ?? []).find((season) => season.number === 0);
+const hasLocalNotes = Boolean(extension?.customNotes || tags.length > 0 || extension?.customWatchedDate);
+const reviewLabel = item.primarySource === "hltb" ? "Review" : null;
 ---
 
 <Base title={item.title}>
@@ -47,44 +138,26 @@ const rating = extension?.customRating ?? item.rating;
       </div>
       <table class="kv">
         <tbody>
-          <tr>
-            <th>Type</th>
-            <td class="mono">{item.mediaType}</td>
-          </tr>
-          <tr>
-            <th>Status</th>
-            <td><span class="badge">{item.status}</span></td>
-          </tr>
-          <tr>
-            <th>Year</th>
-            <td class="mono">{item.releaseYear ?? "—"}</td>
-          </tr>
-          <tr>
-            <th>Rating</th>
-            <td class="mono">{rating ?? "Unrated"}</td>
-          </tr>
           {
-            hours != null ? (
+            facts.map((fact) => (
               <tr>
-                <th>Hours</th>
-                <td class="mono">{hours}</td>
+                <th>{fact.label}</th>
+                <td class="mono">{fact.value}</td>
               </tr>
-            ) : null
+            ))
           }
           {
             sources.map((source) => (
               <tr>
-                <th>{source.source}</th>
+                <th>{sourceLabel(source.source)}</th>
                 <td class="mono">
-                  {source.platform ?? "—"}
                   {source.externalUrl ? (
-                    <>
-                      {" · "}
-                      <a href={source.externalUrl} style="text-decoration: underline;">
-                        Source
-                      </a>
-                    </>
-                  ) : null}
+                    <a href={source.externalUrl} style="text-decoration: underline;">
+                      Source
+                    </a>
+                  ) : (
+                    source.externalId
+                  )}
                 </td>
               </tr>
             ))
@@ -93,14 +166,119 @@ const rating = extension?.customRating ?? item.rating;
       </table>
     </div>
     <div>
-      <p class="kicker">{item.mediaType} · {item.status}</p>
+      <p class="kicker">{typeLabel(item.mediaType)} · {statusLabel(item.status)}</p>
       <h1 class="display">{item.title}</h1>
-      {item.subtitle ? <p class="meta">{item.subtitle}</p> : null}
-      <p class="meta">
-        {rating ? `Rating ${rating}` : "Unrated"}
-        {hours != null ? ` · ${hours} h` : ""}
-        {extension?.isFavorite ? " · Favorite" : ""}
-      </p>
+      {extension?.isFavorite ? <p class="meta">Favorite</p> : null}
+
+      {details?.overview ? <p class="item-copy">{details.overview}</p> : null}
+      {
+        details?.genres && details.genres.length > 0 ? (
+          <p class="meta">{details.genres.map((genre) => titleCaseLabel(genre) ?? genre).join(" · ")}</p>
+        ) : null
+      }
+      {
+        details?.review ? (
+          <>
+            {reviewLabel ? <p class="kicker">{reviewLabel}</p> : null}
+            <p class="item-copy">{details.review}</p>
+          </>
+        ) : null
+      }
+
+      {
+        item.mediaType === "show" && seasons.length > 0 ? (
+          <section>
+            <div class="section-head">
+              <h2>Season progress</h2>
+              <span class="mono meta">
+                {details?.watchedEpisodes ?? 0}
+                {details?.airedEpisodes != null ? ` / ${details.airedEpisodes}` : ""} aired episodes
+              </span>
+            </div>
+            {seasons.map((season) => (
+              <details class="season-block" open={season.watched < (season.aired ?? season.episodes.length) || seasons.length <= 3}>
+                <summary>
+                  <span>Season {season.number}</span>
+                  <span class="mono meta">
+                    {season.watched}
+                    {season.aired != null ? ` / ${season.aired}` : ""}
+                  </span>
+                </summary>
+                <div class="episode-row">
+                  {season.episodes.map((episode) => (
+                    <span
+                      class={episode.watched ? "episode watched" : "episode"}
+                      title={episode.title ? `E${episode.number} ${episode.title}` : `Episode ${episode.number}`}
+                    >
+                      {episode.number}
+                    </span>
+                  ))}
+                </div>
+              </details>
+            ))}
+            {
+              specials ? (
+                <p class="meta">Specials watched: {specials.watched}. Specials are ignored for completion.</p>
+              ) : (
+                <p class="meta">Specials are ignored for completion.</p>
+              )
+            }
+          </section>
+        ) : null
+      }
+
+      {
+        details?.cast && details.cast.length > 0 ? (
+          <section>
+            <div class="section-head">
+              <h2>Cast</h2>
+            </div>
+            <ul class="credit-list">
+              {details.cast.map((person) => (
+                <li>
+                  <strong>{person.name}</strong>
+                  {person.role ? <span class="meta"> · {person.role}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null
+      }
+
+      {
+        details?.crew && details.crew.length > 0 ? (
+          <section>
+            <div class="section-head">
+              <h2>Crew</h2>
+            </div>
+            <ul class="credit-list">
+              {details.crew.map((person) => (
+                <li>
+                  <strong>{person.name}</strong>
+                  {person.role ? <span class="meta"> · {person.role}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null
+      }
+
+      {
+        details?.playLog && details.playLog.length > 0 ? (
+          <section>
+            <div class="section-head">
+              <h2>Plays</h2>
+            </div>
+            <ul class="credit-list">
+              {details.playLog.map((play) => (
+                <li class="mono">
+                  {play.date ?? "Undated"} · {play.quantity}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null
+      }
 
       {
         achievements.length > 0 ? (
@@ -114,6 +292,7 @@ const rating = extension?.customRating ?? item.rating;
                 <tr>
                   <th>Platform</th>
                   <th>Awards</th>
+                  <th>Metals</th>
                   <th>Percent</th>
                 </tr>
               </thead>
@@ -123,7 +302,10 @@ const rating = extension?.customRating ?? item.rating;
                     <td class="mono">{row.platform ?? row.environmentSlug}</td>
                     <td class="mono">
                       {row.earnedAwards}/{row.totalAwards}
-                      {row.earnedPlatinum ? " · Platinum" : ""}
+                    </td>
+                    <td class="mono">
+                      B {row.earnedBronze} · S {row.earnedSilver} · G {row.earnedGold}
+                      {row.earnedPlatinum ? ` · P ${row.earnedPlatinum}` : ""}
                     </td>
                     <td class="mono">
                       {row.percent}%
@@ -145,22 +327,26 @@ const rating = extension?.customRating ?? item.rating;
         ) : null
       }
 
-      <section>
-        <div class="section-head">
-          <h2>Local notes</h2>
-        </div>
-        <p>{extension?.customNotes || "No local notes yet."}</p>
-        {
-          tags.length > 0 ? (
-            <div class="tag-row">
-              {tags.map((tag) => (
-                <span class="badge badge-muted">{tag}</span>
-              ))}
+      {
+        hasLocalNotes ? (
+          <section>
+            <div class="section-head">
+              <h2>Local notes</h2>
             </div>
-          ) : null
-        }
-        {extension?.customWatchedDate ? <p class="meta">Custom date {extension.customWatchedDate}</p> : null}
-      </section>
+            {extension?.customNotes ? <p>{extension.customNotes}</p> : null}
+            {
+              tags.length > 0 ? (
+                <div class="tag-row">
+                  {tags.map((tag) => (
+                    <span class="badge badge-muted">{tag}</span>
+                  ))}
+                </div>
+              ) : null
+            }
+            {extension?.customWatchedDate ? <p class="meta">Custom date {extension.customWatchedDate}</p> : null}
+          </section>
+        ) : null
+      }
     </div>
   </article>
 </Base>

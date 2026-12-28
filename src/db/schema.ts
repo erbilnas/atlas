@@ -53,6 +53,7 @@ export const mediaItems = sqliteTable("media_items", {
   completedAt: text("completed_at"),
   addedAt: text("added_at"),
   coverImageId: integer("cover_image_id").references(() => cachedImages.id, { onDelete: "set null" }),
+  detailsJson: text("details_json"),
   primarySource: text("primary_source", { enum: sourceNames }).notNull(),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
