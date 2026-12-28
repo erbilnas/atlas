@@ -7,7 +7,7 @@ Atlas is a personal media hub for `atlas.erbilnas.com`. It aggregates games, boo
 | Collection | Source | Notes |
 | --- | --- | --- |
 | Games | HowLongToBeat | Library lists, playtime, ratings, covers |
-| Achievements | Exophase | Linked onto games by normalized title, ignoring punctuation, case, and edition or platform suffixes. On startup Atlas recomputes those links from rows already stored in SQLite. |
+| Achievements | Exophase | Linked onto games by normalized title, including edition and platform suffixes, publisher prefixes, HLTB catalog tags such as `(DLC)` or `(Demo)`, and parenthetical years when the year agrees with the HLTB release year. On startup Atlas recomputes those links from rows already stored in SQLite when the matcher version changes. |
 | Books | Goodreads CSV | CLI import or admin upload |
 | Movies and TV shows | Trakt.tv + TMDB | Public sync is used until Trakt OAuth is connected. After `/admin` OAuth, Atlas reads the complete library from `/sync/*`. Watched TV shows use `extended=full,progress` so season and episode progress can mark unfinished series as in progress. Cast, crew, and full season catalogs hydrate when an item page opens, with a short timeout, in-flight deduplication, and a global rate limit. A small post-sync backfill fills in-progress TV shows first. Hydrated season data is kept across syncs unless `last_watched_at`, `last_updated_at`, or `aired_episodes` changes. Skipped when `TRAKT_CLIENT_ID` is missing |
 | Board games | BoardGameGeek XML API2 | Skipped when `BGG_API_TOKEN` is missing |

@@ -1,13 +1,28 @@
 import { and, eq } from "drizzle-orm";
-import { getDb, schema } from "../db";
+import { getDb, getSqlite, schema } from "../db";
 import { normalizeTitle, nowIso } from "./normalize";
+
+export const MATCHER_VERSION = 2;
 
 export type TitleMatch = {
   mediaItemId: number;
   confidence: number;
 };
 
-type GameCandidate = { id: number; normalizedTitle: string; title: string };
+export type GameCandidate = {
+  id: number;
+  normalizedTitle: string;
+  title: string;
+  releaseYear?: number | null;
+};
+
+type IndexedGame = GameCandidate & {
+  key: string;
+  core: string;
+  loose: string;
+  year: number | null;
+  yearlessCore: string;
+};
 
 const SUFFIX_PHRASES = [
   "game of the year edition deluxe",
@@ -32,6 +47,13 @@ const SUFFIX_PHRASES = [
   "collector s edition",
   "collectors edition",
   "digital deluxe edition",
+  "challenger edition",
+  "farewell edition",
+  "sunset edition",
+  "palace edition",
+  "gourmet edition",
+  "legacy edition",
+  "classic edition",
   "the director s cut",
   "director s cut",
   "directors cut",
@@ -40,7 +62,7 @@ const SUFFIX_PHRASES = [
   "campaign remastered",
   "remastered edition",
   "hd edition",
-  "early access",
+  "cloud version",
   "nintendo switch",
   "playstation 5",
   "playstation 4",
@@ -53,9 +75,12 @@ const SUFFIX_PHRASES = [
   "remastered",
   "remaster",
   "complete",
+  "enhanced",
   "goty",
   "deluxe",
   "redux",
+  "xb1",
+  "xb360",
   "ps5",
   "ps4",
   "ps3",
@@ -63,16 +88,33 @@ const SUFFIX_PHRASES = [
   "xbox",
   "steam",
   "windows",
-  "dlc",
   "pc",
 ].sort((left, right) => right.split(" ").length - left.split(" ").length || right.length - left.length);
 
-function stripEditionSuffixes(normalized: string): string {
+const HLTB_ONLY_SUFFIXES = [
+  "game preview",
+  "early access",
+  "open playtest",
+  "technical test",
+  "open alpha",
+  "open beta",
+  "tech test",
+  "playtest",
+  "multiplayer",
+  "demo",
+  "dlc",
+].sort((left, right) => right.split(" ").length - left.split(" ").length || right.length - left.length);
+
+const PUBLISHER_PREFIXES = ["tom clancy s", "ea sports", "disney pixar"].sort(
+  (left, right) => right.split(" ").length - left.split(" ").length,
+);
+
+function stripPhrases(normalized: string, phrases: string[]): string {
   let tokens = normalized.split(" ").filter(Boolean);
   let changed = true;
   while (tokens.length > 1 && changed) {
     changed = false;
-    for (const phrase of SUFFIX_PHRASES) {
+    for (const phrase of phrases) {
       const suffix = phrase.split(" ");
       if (tokens.length > suffix.length && tokens.slice(-suffix.length).join(" ") === phrase) {
         tokens = tokens.slice(0, -suffix.length);
@@ -84,28 +126,155 @@ function stripEditionSuffixes(normalized: string): string {
   return tokens.join(" ");
 }
 
+function stripEditionSuffixes(normalized: string): string {
+  return stripPhrases(normalized, SUFFIX_PHRASES);
+}
+
+function stripHltbCatalogSuffixes(normalized: string): string {
+  return stripPhrases(stripEditionSuffixes(normalized), HLTB_ONLY_SUFFIXES);
+}
+
+function stripLoosePrefix(normalized: string): string {
+  let tokens = normalized.split(" ").filter(Boolean);
+  let changed = true;
+  while (tokens.length > 1 && changed) {
+    changed = false;
+    if (tokens[0] === "the") {
+      tokens = tokens.slice(1);
+      changed = true;
+      continue;
+    }
+    for (const prefix of PUBLISHER_PREFIXES) {
+      const head = prefix.split(" ");
+      if (tokens.length > head.length && tokens.slice(0, head.length).join(" ") === prefix) {
+        tokens = tokens.slice(head.length);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return tokens.join(" ");
+}
+
+function splitTrailingYear(title: string): { title: string; year: number | null } {
+  const match = title.trim().match(/^(.*?)[\s:–-]*\(((?:19|20)\d{2})\)\s*$/);
+  if (!match?.[1] || !match[2]) return { title, year: null };
+  return { title: match[1].trim(), year: Number(match[2]) };
+}
+
+function stripClassicTag(title: string): string {
+  return title.replace(/\s*\(classic\)\s*$/i, "").trim() || title;
+}
+
 function candidateKey(game: GameCandidate): string {
-  return game.normalizedTitle || normalizeTitle(game.title);
+  return normalizeTitle(game.title) || game.normalizedTitle;
+}
+
+function indexGames(games: GameCandidate[]): {
+  exact: Map<string, IndexedGame[]>;
+  core: Map<string, IndexedGame[]>;
+  loose: Map<string, IndexedGame[]>;
+  hltbCatalog: Map<string, IndexedGame[]>;
+  yearCore: Map<string, IndexedGame[]>;
+} {
+  const exact = new Map<string, IndexedGame[]>();
+  const core = new Map<string, IndexedGame[]>();
+  const loose = new Map<string, IndexedGame[]>();
+  const hltbCatalog = new Map<string, IndexedGame[]>();
+  const yearCore = new Map<string, IndexedGame[]>();
+
+  const push = (map: Map<string, IndexedGame[]>, key: string, game: IndexedGame) => {
+    if (!key) return;
+    const list = map.get(key);
+    if (list) list.push(game);
+    else map.set(key, [game]);
+  };
+
+  for (const game of games) {
+    const key = candidateKey(game);
+    const split = splitTrailingYear(stripClassicTag(game.title));
+    const yearlessKey = normalizeTitle(split.title);
+    const indexed: IndexedGame = {
+      ...game,
+      key,
+      core: stripEditionSuffixes(normalizeTitle(stripClassicTag(game.title))),
+      loose: stripLoosePrefix(stripEditionSuffixes(normalizeTitle(stripClassicTag(game.title)))),
+      year: split.year ?? game.releaseYear ?? null,
+      yearlessCore: stripEditionSuffixes(yearlessKey),
+    };
+    push(exact, indexed.key, indexed);
+    push(core, indexed.core, indexed);
+    push(loose, indexed.loose, indexed);
+    push(hltbCatalog, stripLoosePrefix(stripHltbCatalogSuffixes(key)), indexed);
+    if (indexed.year) push(yearCore, `${indexed.yearlessCore}|${indexed.year}`, indexed);
+  }
+
+  return { exact, core, loose, hltbCatalog, yearCore };
+}
+
+function uniqueMatch(candidates: IndexedGame[] | undefined, confidence: number): TitleMatch | null {
+  if (!candidates || candidates.length === 0) return null;
+  if (candidates.length === 1) return { mediaItemId: candidates[0]!.id, confidence };
+  const ids = new Set(candidates.map((game) => game.id));
+  if (ids.size === 1) return { mediaItemId: candidates[0]!.id, confidence };
+  return null;
+}
+
+function uniqueBaseMatch(
+  candidates: IndexedGame[] | undefined,
+  core: string,
+  confidence: number,
+): TitleMatch | null {
+  const unique = uniqueMatch(candidates, confidence);
+  if (unique) return unique;
+  if (!candidates) return null;
+  const base = candidates.filter((game) => game.key === core);
+  return uniqueMatch(base, confidence);
+}
+
+const indexCache = new WeakMap<GameCandidate[], ReturnType<typeof indexGames>>();
+
+function indexFor(games: GameCandidate[]): ReturnType<typeof indexGames> {
+  const cached = indexCache.get(games);
+  if (cached) return cached;
+  const index = indexGames(games);
+  indexCache.set(games, index);
+  return index;
 }
 
 export function findGameMatch(title: string, games: GameCandidate[]): TitleMatch | null {
+  return matchAgainstIndex(title, indexFor(games));
+}
+
+function matchAgainstIndex(
+  title: string,
+  index: ReturnType<typeof indexGames>,
+): TitleMatch | null {
   const needle = normalizeTitle(title);
   if (!needle) return null;
 
-  const exact = games.filter((game) => candidateKey(game) === needle);
-  if (exact.length === 1) return { mediaItemId: exact[0]!.id, confidence: 100 };
-  if (exact.length > 1) return { mediaItemId: exact[0]!.id, confidence: 100 };
+  const exact = index.exact.get(needle);
+  if (exact && exact.length > 0) return { mediaItemId: exact[0]!.id, confidence: 100 };
 
-  const needleCore = stripEditionSuffixes(needle);
+  const split = splitTrailingYear(stripClassicTag(title));
+  const yearlessNeedle = normalizeTitle(split.title);
+  const needleCore = stripEditionSuffixes(yearlessNeedle || needle);
   if (!needleCore) return null;
 
-  const stripped = games.filter((game) => stripEditionSuffixes(candidateKey(game)) === needleCore);
-  if (stripped.length === 1) return { mediaItemId: stripped[0]!.id, confidence: 90 };
-  if (stripped.length > 1) {
-    const base = stripped.filter((game) => candidateKey(game) === needleCore);
-    if (base.length === 1) return { mediaItemId: base[0]!.id, confidence: 90 };
+  if (split.year) {
+    const yearHit = uniqueMatch(index.yearCore.get(`${needleCore}|${split.year}`), 90);
+    if (yearHit) return yearHit;
+    return null;
   }
-  return null;
+
+  const coreHit = uniqueBaseMatch(index.core.get(needleCore), needleCore, 90);
+  if (coreHit) return coreHit;
+
+  const looseNeedle = stripLoosePrefix(needleCore);
+  const looseHit = uniqueMatch(index.loose.get(looseNeedle), 90);
+  if (looseHit) return looseHit;
+
+  return uniqueMatch(index.hltbCatalog.get(looseNeedle), 90);
 }
 
 export function linkAchievementsToGames(): number {
@@ -115,6 +284,7 @@ export function linkAchievementsToGames(): number {
       id: schema.mediaItems.id,
       title: schema.mediaItems.title,
       normalizedTitle: schema.mediaItems.normalizedTitle,
+      releaseYear: schema.mediaItems.releaseYear,
     })
     .from(schema.mediaItems)
     .where(eq(schema.mediaItems.mediaType, "game"))
@@ -133,43 +303,46 @@ export function linkAchievementsToGames(): number {
   const manualByTarget = new Map(
     existingLinks.filter((link) => link.isManual).map((link) => [link.targetId, link]),
   );
+  const index = indexGames(games);
 
-  db.delete(schema.mediaLinks)
-    .where(and(eq(schema.mediaLinks.targetType, "achievement"), eq(schema.mediaLinks.isManual, false)))
-    .run();
-
-  let linked = 0;
-
-  for (const summary of summaries) {
-    const manual = manualByTarget.get(summary.exophaseMasterId);
-    const match = manual
-      ? { mediaItemId: manual.mediaItemId, confidence: manual.matchConfidence }
-      : findGameMatch(summary.title, games);
-
-    db.update(schema.achievementSummaries)
-      .set({
-        mediaItemId: match?.mediaItemId ?? null,
-        normalizedTitle: normalizeTitle(summary.title),
-      })
-      .where(eq(schema.achievementSummaries.id, summary.id))
+  const rebuild = getSqlite().transaction(() => {
+    db.delete(schema.mediaLinks)
+      .where(and(eq(schema.mediaLinks.targetType, "achievement"), eq(schema.mediaLinks.isManual, false)))
       .run();
 
-    if (!match) continue;
+    let linked = 0;
+    for (const summary of summaries) {
+      const manual = manualByTarget.get(summary.exophaseMasterId);
+      const match = manual
+        ? { mediaItemId: manual.mediaItemId, confidence: manual.matchConfidence }
+        : matchAgainstIndex(summary.title, index);
 
-    if (!manual) {
-      db.insert(schema.mediaLinks)
-        .values({
-          mediaItemId: match.mediaItemId,
-          targetType: "achievement",
-          targetId: summary.exophaseMasterId,
-          matchConfidence: match.confidence,
-          isManual: false,
-          createdAt: nowIso(),
+      db.update(schema.achievementSummaries)
+        .set({
+          mediaItemId: match?.mediaItemId ?? null,
+          normalizedTitle: normalizeTitle(summary.title),
         })
+        .where(eq(schema.achievementSummaries.id, summary.id))
         .run();
-    }
-    linked += 1;
-  }
 
-  return linked;
+      if (!match) continue;
+
+      if (!manual) {
+        db.insert(schema.mediaLinks)
+          .values({
+            mediaItemId: match.mediaItemId,
+            targetType: "achievement",
+            targetId: summary.exophaseMasterId,
+            matchConfidence: match.confidence,
+            isManual: false,
+            createdAt: nowIso(),
+          })
+          .run();
+      }
+      linked += 1;
+    }
+    return linked;
+  });
+
+  return rebuild();
 }

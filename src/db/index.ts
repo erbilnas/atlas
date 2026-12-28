@@ -1,9 +1,10 @@
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { getDbPath } from "../lib/config";
-import { linkAchievementsToGames } from "../lib/matching";
+import { getDataDir, getDbPath } from "../lib/config";
+import { MATCHER_VERSION, linkAchievementsToGames } from "../lib/matching";
 import * as schema from "./schema";
 
 export type AtlasDb = BetterSQLite3Database<typeof schema>;
@@ -33,10 +34,29 @@ export function getDb(): AtlasDb {
   }
   if (!achievementLinksReady) {
     achievementLinksReady = true;
-    // Recompute Exophase links from stored rows so a matcher fix applies on deploy.
-    linkAchievementsToGames();
+    recomputeAchievementLinksIfNeeded();
   }
   return db;
+}
+
+function matcherVersionPath(): string {
+  return path.join(getDataDir(), "exophase-matcher-version");
+}
+
+function recomputeAchievementLinksIfNeeded(): void {
+  try {
+    let stored = "";
+    try {
+      stored = readFileSync(matcherVersionPath(), "utf8").trim();
+    } catch {
+      stored = "";
+    }
+    if (stored === String(MATCHER_VERSION)) return;
+    linkAchievementsToGames();
+    writeFileSync(matcherVersionPath(), String(MATCHER_VERSION));
+  } catch (error) {
+    console.error("Failed to recompute Exophase achievement links", error);
+  }
 }
 
 export function resetDbForTests(): void {
