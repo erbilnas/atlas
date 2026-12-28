@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import { extraViews } from "../lib/views";
 
 interface Props {
   title: string;
@@ -50,6 +51,17 @@ const links = [
             ))
           }
         </nav>
+        {
+          extraViews.length > 0 ? (
+            <nav class="nav-extra" aria-label="More views">
+              {extraViews.map((view) => (
+                <a href={view.href} aria-current={current === view.href ? "page" : undefined}>
+                  {view.label}
+                </a>
+              ))}
+            </nav>
+          ) : null
+        }
         <a class="nav-admin" href="/admin" aria-current={current === "/admin" ? "page" : undefined}>ADMIN</a>
         <details class="nav-drawer">
           <summary>MENU</summary>
@@ -58,6 +70,13 @@ const links = [
               links.map((link) => (
                 <a href={link.href} aria-current={current === link.href ? "page" : undefined}>
                   {link.index} {link.label}
+                </a>
+              ))
+            }
+            {
+              extraViews.map((view) => (
+                <a href={view.href} aria-current={current === view.href ? "page" : undefined}>
+                  {view.label}
                 </a>
               ))
             }
