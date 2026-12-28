@@ -9,7 +9,7 @@ import {
   type DashboardStats,
 } from "./dashboard";
 import { detailsFromSourceRaw, emptyDetails, mergeDetails, parseDetailsJson } from "./details";
-import { finishedHistoryItems, type HistoryItem } from "./history";
+import { finishedHistoryItems, type HistoryItem, type HistorySourceItem } from "./history";
 
 export type LibraryCard = {
   id: number;
@@ -189,7 +189,7 @@ export function getDashboard(): {
   };
 }
 
-export function listFinishedHistory(): HistoryItem[] {
+export function listVisibleHistorySources(): HistorySourceItem[] {
   const db = getDb();
   const items = db
     .select({
@@ -218,27 +218,29 @@ export function listFinishedHistory(): HistoryItem[] {
     .all();
   const extensionById = new Map(extensions.map((row) => [row.mediaItemId, row]));
 
-  return finishedHistoryItems(
-    items
-      .filter((item) => !extensionById.get(item.id)?.isHidden)
-      .map((item) => {
-        const extension = extensionById.get(item.id);
-        const playtimeMinutes =
-          (item.playtimeMinutes ?? 0) + (extension?.extraPlaytimeMinutes ?? 0) || item.playtimeMinutes;
-        return {
-          id: item.id,
-          slug: item.slug,
-          mediaType: item.mediaType,
-          title: item.title,
-          status: item.status,
-          rating: extension?.customRating ?? item.rating,
-          playtimeMinutes,
-          completedAt: extension?.customWatchedDate ?? item.completedAt,
-          coverImageId: item.coverImageId,
-          detailsJson: item.detailsJson,
-        };
-      }),
-  );
+  return items
+    .filter((item) => !extensionById.get(item.id)?.isHidden)
+    .map((item) => {
+      const extension = extensionById.get(item.id);
+      const playtimeMinutes =
+        (item.playtimeMinutes ?? 0) + (extension?.extraPlaytimeMinutes ?? 0) || item.playtimeMinutes;
+      return {
+        id: item.id,
+        slug: item.slug,
+        mediaType: item.mediaType,
+        title: item.title,
+        status: item.status,
+        rating: extension?.customRating ?? item.rating,
+        playtimeMinutes,
+        completedAt: extension?.customWatchedDate ?? item.completedAt,
+        coverImageId: item.coverImageId,
+        detailsJson: item.detailsJson,
+      };
+    });
+}
+
+export function listFinishedHistory(): HistoryItem[] {
+  return finishedHistoryItems(listVisibleHistorySources());
 }
 
 export function latestSyncAt(sources: string[]): string | null {

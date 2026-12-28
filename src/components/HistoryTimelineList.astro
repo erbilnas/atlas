@@ -1,0 +1,48 @@
+---
+import type { TimelineEntry } from "../lib/history";
+import { collectionLabel } from "../lib/labels";
+
+interface Props {
+  entries: TimelineEntry[];
+  unknownYear?: number | null;
+}
+
+const { entries, unknownYear = null } = Astro.props;
+
+function dateLabel(entry: TimelineEntry): string {
+  if (entry.kind === "bulk") return entry.date;
+  if (entry.item.completedAt) return entry.item.completedAt;
+  return unknownYear ? String(unknownYear) : "";
+}
+---
+
+<ol class="history-list">
+  {
+    entries.map((entry) =>
+      entry.kind === "bulk" ? (
+        <li class="history-bulk">
+          <details>
+            <summary>{entry.label}</summary>
+            <ol class="history-list">
+              {entry.items.map((item) => (
+                <li>
+                  <span class="mono">{item.completedAt}</span>
+                  <a href={`/item/${item.slug}`}>{item.title}</a>
+                  <span>{collectionLabel(item.mediaType)}</span>
+                  <span class="mono">{item.rating ?? ""}</span>
+                </li>
+              ))}
+            </ol>
+          </details>
+        </li>
+      ) : (
+        <li>
+          <span class="mono">{dateLabel(entry)}</span>
+          <a href={`/item/${entry.item.slug}`}>{entry.item.title}</a>
+          <span>{collectionLabel(entry.item.mediaType)}</span>
+          <span class="mono">{entry.item.rating ?? ""}</span>
+        </li>
+      ),
+    )
+  }
+</ol>

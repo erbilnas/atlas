@@ -2,8 +2,13 @@
 import Base from "../layouts/Base.astro";
 import BarChart from "../components/BarChart.astro";
 import ColumnChart from "../components/ColumnChart.astro";
-import { coverUrl, listFinishedHistory } from "../lib/queries";
+import HistoryTimelineList from "../components/HistoryTimelineList.astro";
+import { coverUrl, listVisibleHistorySources } from "../lib/queries";
 import {
+  MONTH_PREVIEW_LIMIT,
+  boardGamePlaySources,
+  collectionsWithFinished,
+  finishedHistoryItems,
   historyHref,
   parseHistoryCollection,
   parseHistoryYear,
@@ -12,43 +17,46 @@ import {
   undatedFinished,
   yearsWithFinished,
 } from "../lib/history";
-import { collectionLabel, formatDay, formatMinutes, typeLabel } from "../lib/labels";
+import { collectionLabel, formatMinutes, typeLabel } from "../lib/labels";
 import type { MediaType } from "../db/schema";
 
-const items = listFinishedHistory();
+const sources = listVisibleHistorySources();
+const items = finishedHistoryItems(sources);
 const years = yearsWithFinished(items);
 const year = parseHistoryYear(Astro.url.searchParams.get("year"), years);
 const collection = parseHistoryCollection(Astro.url.searchParams.get("collection"));
-const review = year != null ? reviewYear(items, year) : null;
+const review = year != null ? reviewYear(items, year, boardGamePlaySources(sources)) : null;
 const timeline = year != null ? timelineForYear(items, year, collection) : [];
-const undated = undatedFinished(items, collection);
+const undatedCount = undatedFinished(items, collection).length;
 const bookPages = review && review.bookPages > 0 ? String(review.bookPages) : null;
 const movieRuntime = review ? formatMinutes(review.movieRuntimeMinutes) : null;
 const gamePlaytime = review ? formatMinutes(review.gameLifetimePlaytimeMinutes) : null;
 const boardGamePlays = review && review.boardGamePlays > 0 ? String(review.boardGamePlays) : null;
+const finishedCollections = collectionsWithFinished(items);
 const collectionFilters: Array<{ id: MediaType | null; label: string }> = [
   { id: null, label: "All" },
-  { id: "game", label: "Games" },
-  { id: "movie", label: "Movies" },
-  { id: "show", label: "TV shows" },
-  { id: "book", label: "Books" },
-  { id: "boardgame", label: "Board games" },
-  { id: "theater", label: "Theater" },
+  ...finishedCollections.map((mediaType) => ({ id: mediaType, label: collectionLabel(mediaType) })),
 ];
+const caveat = [
+  gamePlaytime ? "Game playtime is the lifetime total for games finished this year." : null,
+  review && review.bulkDays.length > 0
+    ? review.bulkDays.map((day) => `${day.label}.`).join(" ")
+    : null,
+]
+  .filter(Boolean)
+  .join(" ");
 ---
 
 <Base title="History" current="/history">
   <header class="catalog-head">
     <p class="kicker">History</p>
     <h1 class="display">History</h1>
-    <p class="meta">
-      Finished titles by year and month. A title counts as finished when its status is completed, the same rule as the overview.
-    </p>
+    <p class="meta">What you finished, by year and month.</p>
   </header>
 
   {
-    years.length === 0 && undated.length === 0 ? (
-      <p class="empty-note meta">No finished titles yet. Completed items will appear here after a sync.</p>
+    years.length === 0 && undatedCount === 0 ? (
+      <p class="empty-note meta">Nothing finished yet.</p>
     ) : (
       <>
         {
@@ -65,7 +73,7 @@ const collectionFilters: Array<{ id: MediaType | null; label: string }> = [
               ))}
             </nav>
           ) : (
-            <p class="meta history-note">Finished titles have no stored completion dates, so there is no year to review.</p>
+            <p class="meta history-note">Finished titles have no dates, so there is no year to review.</p>
           )
         }
 
@@ -82,14 +90,6 @@ const collectionFilters: Array<{ id: MediaType | null; label: string }> = [
                   <span class="mono meta">Finished</span>
                   <strong>{review.finished}</strong>
                 </div>
-                {review.byCollection
-                  .filter((row) => row.count > 0)
-                  .map((row) => (
-                    <div>
-                      <span class="mono meta">{row.label}</span>
-                      <strong>{row.count}</strong>
-                    </div>
-                  ))}
                 {bookPages ? (
                   <div>
                     <span class="mono meta">Book pages</span>
@@ -116,11 +116,7 @@ const collectionFilters: Array<{ id: MediaType | null; label: string }> = [
                 ) : null}
               </div>
 
-              <p class="meta history-note">
-                Pages are the stored length of books finished this year. Movie runtime is the stored length of each movie, not a count of rewatches.
-                Game playtime is the lifetime total stored on each game, not hours played only in {review.year}.
-                Board game plays come from dated play logs. TV show watch time is omitted because stored episode totals are lifetime figures.
-              </p>
+              {caveat ? <p class="meta history-note">{caveat}</p> : null}
 
               <div class="dash-grid">
                 <section>
@@ -133,7 +129,10 @@ const collectionFilters: Array<{ id: MediaType | null; label: string }> = [
                   <div class="section-head">
                     <h2>Finished by month</h2>
                   </div>
-                  <ColumnChart rows={review.months.map((row) => ({ label: row.month, value: row.count }))} />
+                  <ColumnChart
+                    rows={review.months.map((row) => ({ label: row.month, value: row.count }))}
+                    empty="No finishes with a known month this year."
+                  />
                 </section>
               </div>
 
@@ -143,12 +142,12 @@ const collectionFilters: Array<{ id: MediaType | null; label: string }> = [
                   <span class="mono meta">{String(review.highestRated.length).padStart(2, "0")}</span>
                 </div>
                 {review.highestRated.length === 0 ? (
-                  <p class="meta">No ratings stored for titles finished in {review.year}.</p>
+                  <p class="meta">No ratings for titles finished in {review.year}.</p>
                 ) : (
-                  <div class="card-grid">
+                  <div class="card-grid history-rated">
                     {review.highestRated.map((item) => (
                       <a href={`/item/${item.slug}`}>
-                        <div class={item.mediaType === "game" || item.mediaType === "boardgame" ? "cover cover-game" : "cover"}>
+                        <div class="cover">
                           <img src={coverUrl(item.coverImageId)} alt="" />
                         </div>
                         <strong class="card-title">{item.title}</strong>
@@ -186,76 +185,37 @@ const collectionFilters: Array<{ id: MediaType | null; label: string }> = [
             <p class="meta">No dated finishes to place on a timeline.</p>
           ) : timeline.length === 0 ? (
             <p class="meta">
-              No {collection ? collectionLabel(collection) : "finished titles"} with a stored date in {year}.
+              {collection
+                ? `Nothing finished in ${collectionLabel(collection)} in ${year}.`
+                : `Nothing finished in ${year}.`}
             </p>
           ) : (
-            timeline.map((month) => (
-              <section class="history-month">
-                <div class="section-head">
-                  <h3>{month.label}</h3>
-                  <span class="mono meta">{String(month.items.length).padStart(2, "0")}</span>
-                </div>
-                <div class="table-scroll">
-                  <table class="ledger">
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Title</th>
-                        <th>Collection</th>
-                        <th>Rating</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {month.items.map((item) => (
-                        <tr>
-                          <td class="mono">{formatDay(item.completedAt) ?? "No date"}</td>
-                          <td>
-                            <a href={`/item/${item.slug}`}>{item.title}</a>
-                          </td>
-                          <td>{collectionLabel(item.mediaType)}</td>
-                          <td class="mono">{item.rating ?? ""}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            ))
+            timeline.map((month) => {
+              const preview = month.entries.slice(0, MONTH_PREVIEW_LIMIT);
+              const rest = month.entries.slice(MONTH_PREVIEW_LIMIT);
+              return (
+                <section class="history-month">
+                  <div class="section-head">
+                    <h3>{month.label}</h3>
+                    <span class="mono meta">{String(month.items.length).padStart(2, "0")}</span>
+                  </div>
+                  <HistoryTimelineList entries={preview} unknownYear={month.month === "unknown" ? year : null} />
+                  {rest.length > 0 ? (
+                    <details class="history-more">
+                      <summary>Show {rest.length} more</summary>
+                      <HistoryTimelineList entries={rest} unknownYear={month.month === "unknown" ? year : null} />
+                    </details>
+                  ) : null}
+                </section>
+              );
+            })
           )}
         </section>
 
-        {undated.length > 0 ? (
-          <section>
-            <div class="section-head">
-              <h2>Finished without a date</h2>
-              <span class="mono meta">{String(undated.length).padStart(2, "0")}</span>
-            </div>
-            <p class="meta history-note">
-              These titles are completed, but Atlas has no stored completion date for them. Theater sync currently stores no dates.
-            </p>
-            <div class="table-scroll">
-              <table class="ledger">
-                <thead>
-                  <tr>
-                    <th>Title</th>
-                    <th>Collection</th>
-                    <th>Rating</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {undated.map((item) => (
-                    <tr>
-                      <td>
-                        <a href={`/item/${item.slug}`}>{item.title}</a>
-                      </td>
-                      <td>{collectionLabel(item.mediaType)}</td>
-                      <td class="mono">{item.rating ?? ""}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+        {undatedCount > 0 ? (
+          <p class="meta history-note">
+            {undatedCount} finished {undatedCount === 1 ? "title has" : "titles have"} no date.
+          </p>
         ) : null}
       </>
     )

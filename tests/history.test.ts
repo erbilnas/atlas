@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import { getDb, schema } from "../src/db";
 import { compactDetails, emptyDetails, serializeDetails } from "../src/lib/details";
 import {
+  boardGamePlaySources,
+  bulkDayLabel,
+  collectionsWithFinished,
   defaultHistoryYear,
   finishedHistoryItems,
   parseHistoryCollection,
+  parseHistoryStamp,
   parseHistoryYear,
   reviewYear,
   timelineForYear,
@@ -13,7 +17,7 @@ import {
   yearsWithFinished,
   type HistorySourceItem,
 } from "../src/lib/history";
-import { listFinishedHistory } from "../src/lib/queries";
+import { listFinishedHistory, listVisibleHistorySources } from "../src/lib/queries";
 
 function source(partial: Partial<HistorySourceItem> & Pick<HistorySourceItem, "id" | "title" | "mediaType">): HistorySourceItem {
   return {
@@ -235,5 +239,121 @@ describe("history aggregation", () => {
     expect(JSON.stringify(history)).not.toContain("do not publish this note");
     expect(JSON.stringify(history)).not.toContain("hidden note");
     expect(JSON.stringify(history)).not.toContain("customNotes");
+  });
+
+  it("counts year-only and out-of-range dates in the year without inventing a month", () => {
+    expect(parseHistoryStamp("2014-00-00")).toEqual({ year: 2014, day: null });
+    expect(parseHistoryStamp("2019-13-01")).toEqual({ year: 2019, day: null });
+    expect(parseHistoryStamp("2019-02-31")).toEqual({ year: 2019, day: null });
+    const dated = finishedHistoryItems([
+      source({ id: 20, mediaType: "game", title: "Year only", completedAt: "2014-00-00", rating: 80 }),
+      source({ id: 21, mediaType: "game", title: "Bad month", completedAt: "2014-13-04", rating: 70 }),
+      source({ id: 22, mediaType: "movie", title: "March film", completedAt: "2014-03-02", rating: 60 }),
+    ]);
+    expect(yearsWithFinished(dated)).toEqual([2014]);
+    const review = reviewYear(dated, 2014);
+    expect(review.finished).toBe(3);
+    expect(review.months.find((row) => row.month === "2014-03")?.count).toBe(1);
+    expect(review.months.reduce((sum, row) => sum + row.count, 0)).toBe(1);
+    const timeline = timelineForYear(dated, 2014);
+    expect(timeline.map((month) => month.label)).toEqual(["March 2014", "Month unknown"]);
+    expect(timeline.some((month) => month.month === "2014-00" || month.label.includes("2014-00"))).toBe(false);
+    expect(timeline[1]?.items.map((item) => item.title)).toEqual(["Bad month", "Year only"]);
+    expect(undatedFinished(dated)).toEqual([]);
+  });
+
+  it("groups bulk days and keeps those titles in the year totals", () => {
+    const bulk = finishedHistoryItems(
+      Array.from({ length: 20 }, (_, index) =>
+        source({
+          id: 100 + index,
+          mediaType: "movie",
+          title: `Bulk ${String(index + 1).padStart(2, "0")}`,
+          completedAt: "2019-03-21",
+          rating: 70,
+        }),
+      ).concat([
+        source({ id: 200, mediaType: "movie", title: "Solo film", completedAt: "2019-03-02", rating: 80 }),
+        source({ id: 201, mediaType: "book", title: "March book", completedAt: "2019-03-08", rating: 75 }),
+      ]),
+    );
+    const review = reviewYear(bulk, 2019);
+    expect(review.finished).toBe(22);
+    expect(review.months.find((row) => row.month === "2019-03")?.count).toBe(22);
+    expect(review.bulkDays).toEqual([
+      { date: "2019-03-21", count: 20, label: bulkDayLabel(20, "2019-03-21") },
+    ]);
+    expect(review.bulkDays[0]?.label).toBe("20 titles logged on 21 Mar 2019");
+    const march = timelineForYear(bulk, 2019)[0];
+    expect(march?.entries.map((entry) => entry.kind)).toEqual(["item", "item", "bulk"]);
+    expect(march?.entries[2]).toMatchObject({ kind: "bulk", date: "2019-03-21" });
+    expect(march?.items).toHaveLength(22);
+  });
+
+  it("counts board game plays from visible board games that are not finished", () => {
+    const finished = finishedHistoryItems([
+      source({
+        id: 30,
+        mediaType: "boardgame",
+        title: "Azul",
+        completedAt: "2026-01-04",
+        detailsJson: serializeDetails(
+          compactDetails({ ...emptyDetails(), playLog: [{ date: "2026-01-04", quantity: 1 }] }),
+        ),
+      }),
+    ]);
+    const sources = [
+      source({
+        id: 30,
+        mediaType: "boardgame",
+        title: "Azul",
+        completedAt: "2026-01-04",
+        detailsJson: serializeDetails(
+          compactDetails({ ...emptyDetails(), playLog: [{ date: "2026-01-04", quantity: 1 }] }),
+        ),
+      }),
+      source({
+        id: 31,
+        mediaType: "boardgame",
+        title: "Unfinished plays",
+        status: "backlog",
+        detailsJson: serializeDetails(
+          compactDetails({
+            ...emptyDetails(),
+            playLog: [
+              { date: "2026-04-02", quantity: 2 },
+              { date: "2025-11-01", quantity: 1 },
+            ],
+          }),
+        ),
+      }),
+    ];
+    expect(reviewYear(finished, 2026).boardGamePlays).toBe(1);
+    expect(reviewYear(finished, 2026, boardGamePlaySources(sources)).boardGamePlays).toBe(3);
+    expect(collectionsWithFinished(finished)).toEqual(["boardgame"]);
+  });
+
+  it("loads unfinished board game plays from SQLite without exposing notes", () => {
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.insert(schema.mediaItems)
+      .values({
+        slug: "history-backlog-boardgame",
+        mediaType: "boardgame",
+        title: "Backlog Plays",
+        normalizedTitle: "backlog plays",
+        status: "backlog",
+        primarySource: "bgg",
+        detailsJson: serializeDetails(
+          compactDetails({ ...emptyDetails(), playLog: [{ date: "2026-09-09", quantity: 4 }] }),
+        ),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const sources = listVisibleHistorySources();
+    const plays = reviewYear(listFinishedHistory(), 2026, boardGamePlaySources(sources)).boardGamePlays;
+    expect(plays).toBeGreaterThanOrEqual(4);
+    expect(JSON.stringify(sources)).not.toContain("customNotes");
   });
 });

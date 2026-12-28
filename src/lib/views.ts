@@ -1,6 +1,3 @@
-export type ExtraView = {
-  href: string;
-  label: string;
-};
+export type AppView = { href: string; label: string };
 
-export const extraViews: ExtraView[] = [{ href: "/history", label: "History" }];
+export const views: AppView[] = [{ href: "/history", label: "History" }];
