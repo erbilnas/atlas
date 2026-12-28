@@ -1,18 +1,9 @@
 ---
 import Base from "../../layouts/Base.astro";
 import { coverUrl, getItemBySlug } from "../../lib/queries";
-import {
-  countryName,
-  formatCommunityRating,
-  formatMinutes,
-  formatDay,
-  formatVotes,
-  languageName,
-  sourceLabel,
-  statusLabel,
-  typeLabel,
-} from "../../lib/labels";
+import { formatDay, statusLabel, typeLabel } from "../../lib/labels";
 import { principalCrew } from "../../lib/details";
+import { achievementSummary, buildItemFacts } from "../../lib/item-facts";
 import { titleCaseLabel } from "../../lib/text";
 import { hydrateTraktItem } from "../../lib/trakt-hydrate";
 import type { MediaType } from "../../db/schema";
@@ -59,114 +50,66 @@ const hoursMinutes = item.playtimeMinutes
   ? (item.playtimeMinutes ?? 0) + (extension?.extraPlaytimeMinutes ?? 0)
   : extension?.extraPlaytimeMinutes ?? null;
 const rating = extension?.customRating ?? item.rating;
-const facts: Array<{ label: string; value: string }> = [];
-
-function addFact(label: string, value: string | number | null | undefined) {
-  if (value == null || value === "") return;
-  facts.push({ label, value: String(value) });
-}
-
-function positive(value: number | null | undefined): number | null {
-  return value != null && value > 0 ? value : null;
-}
-
-addFact("Type", typeLabel(item.mediaType));
-addFact("Status", statusLabel(item.status));
-addFact("Year", item.releaseYear);
-addFact("Rating", rating);
-addFact("Playtime", formatMinutes(hoursMinutes));
-addFact("Runtime", formatMinutes(details?.runtimeMinutes));
-addFact("Network", details?.network);
-addFact("Air status", titleCaseLabel(details?.airStatus));
-addFact("Certification", details?.certification);
-addFact("Released", formatDay(details?.releaseDate));
-addFact("Country", countryName(details?.country));
-addFact("Language", languageName(details?.language));
-addFact("Community rating", formatCommunityRating(details?.communityRating));
-addFact("Votes", formatVotes(details?.votes));
-addFact("Plays", positive(details?.plays ?? details?.playCount));
-addFact("Last watched", formatDay(details?.lastWatchedAt));
-addFact("Episodes watched", details?.watchedEpisodes);
-addFact("Episodes aired", details?.airedEpisodes);
-addFact("Episodes left", details?.remainingEpisodes);
-addFact("Platform", details?.platform ?? sources[0]?.platform);
-addFact("Storefront", details?.storefront ?? sources[0]?.storefront);
-addFact("Game type", titleCaseLabel(details?.gameType));
-addFact("Started", formatDay(item.startedAt));
-addFact("Main story", formatMinutes(details?.playtimeMainMinutes));
-addFact("Main + extras", formatMinutes(details?.playtimeExtrasMinutes));
-addFact("Completionist", formatMinutes(details?.playtimeCompletionistMinutes));
-addFact("Co-op", formatMinutes(details?.playtimeCoopMinutes));
-addFact("Multiplayer", formatMinutes(details?.playtimeMultiplayerMinutes));
-addFact("Community time", formatMinutes(details?.communityPlaytimeMinutes));
-addFact("Community extras", formatMinutes(details?.communityPlusMinutes));
-addFact("Community score", positive(details?.communityScore));
-addFact("Authors", details?.authors ?? (item.mediaType === "book" ? item.subtitle : null));
-addFact("Publisher", details?.publisher);
-addFact("Binding", details?.binding);
-addFact("ISBN", details?.isbn);
-addFact("Pages", details?.pages);
-addFact("Published", details?.yearPublished);
-addFact("Original year", details?.originalYear);
-addFact("Date read", formatDay(details?.dateRead));
-if (item.primarySource !== "trakt") {
-  addFact("Date added", formatDay(details?.dateAdded ?? item.addedAt));
-}
-addFact("Shelves", details?.bookshelves);
-addFact("Read count", positive(details?.readCount));
-addFact("Owned copies", positive(details?.ownedCopies));
-addFact("Players", details?.minPlayers && details?.maxPlayers ? `${details.minPlayers}–${details.maxPlayers}` : details?.maxPlayers);
-addFact("Play time", details?.playingTime ? `${details.playingTime} min` : null);
-addFact("BGG average", formatCommunityRating(details?.communityAverage));
-addFact("BGG rank", details?.rank);
-addFact("Weight", details?.weight);
-if (rating == null) addFact("Your rating", details?.userRating);
-addFact("Awards", details?.earnedAwards != null && details?.totalAwards != null ? `${details.earnedAwards}/${details.totalAwards}` : null);
-addFact("Achievement", details?.achievementPercent != null ? `${details.achievementPercent}%` : null);
-addFact("Last played", formatDay(details?.lastPlayedAt));
-
 const seasons = (details?.seasons ?? []).filter((season) => season.number !== 0);
 const specials = (details?.seasons ?? []).find((season) => season.number === 0);
 const crew = principalCrew(details?.crew ?? []);
+const hasSeasonProgress = item.mediaType === "show" && seasons.length > 0;
+const facts = buildItemFacts({
+  mediaType: item.mediaType,
+  primarySource: item.primarySource,
+  subtitle: item.subtitle,
+  releaseYear: item.releaseYear,
+  startedAt: item.startedAt,
+  addedAt: item.addedAt,
+  rating,
+  playtimeMinutes: hoursMinutes,
+  details,
+  sources,
+  hasSeasonProgress,
+  hasAchievementsTable: achievements.length > 0,
+});
 const hasLocalNotes = Boolean(extension?.customNotes || tags.length > 0 || extension?.customWatchedDate);
-const reviewLabel = item.primarySource === "hltb" ? "Review" : null;
+const achievementHeader = achievements.length > 1 ? achievementSummary(details) : null;
+const hasDetails = facts.details.length > 0 || facts.playstyles.length > 0;
 ---
 
 <Base title={item.title}>
   <a class="crumb" href={collection.href}>← {collection.label}</a>
   <article class="item-sheet">
-    <div>
+    <div class="item-aside">
       <div class={item.mediaType === "game" || item.mediaType === "boardgame" ? "cover cover-game" : "cover"}>
         <img src={coverUrl(item.coverImageId, 800)} alt="" />
       </div>
-      <table class="kv">
-        <tbody>
-          {
-            facts.map((fact) => (
-              <tr>
-                <th>{fact.label}</th>
-                <td class="mono">{fact.value}</td>
-              </tr>
-            ))
-          }
-          {
-            sources.map((source) => (
-              <tr>
-                <th>{sourceLabel(source.source)}</th>
-                <td class="mono">
-                  {source.externalUrl ? (
-                    <a href={source.externalUrl} style="text-decoration: underline;">
-                      Source
-                    </a>
-                  ) : (
-                    source.externalId
-                  )}
-                </td>
-              </tr>
-            ))
-          }
-        </tbody>
-      </table>
+      {
+        facts.personal.length > 0 ? (
+          <dl class="item-personal">
+            {facts.personal.map((fact) => (
+              <div>
+                <dt>{fact.label}</dt>
+                <dd class="mono">{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null
+      }
+      {
+        facts.sources.length > 0 ? (
+          <ul class="item-sources">
+            {facts.sources.map((source) => (
+              <li>
+                {source.href ? (
+                  <a href={source.href}>View on {source.name}</a>
+                ) : (
+                  <span class="mono">
+                    {source.name}
+                    {source.fallback ? ` · ${source.fallback}` : ""}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : null
+      }
     </div>
     <div>
       <p class="kicker">{typeLabel(item.mediaType)} · {statusLabel(item.status)}</p>
@@ -181,21 +124,60 @@ const reviewLabel = item.primarySource === "hltb" ? "Review" : null;
       }
       {
         details?.review ? (
-          <>
-            {reviewLabel ? <p class="kicker">{reviewLabel}</p> : null}
+          <section class="item-review">
+            <div class="section-head">
+              <h2>Review</h2>
+            </div>
             <p class="item-copy">{details.review}</p>
-          </>
+          </section>
+        ) : null
+      }
+      {
+        hasDetails ? (
+          <section>
+            <div class="section-head">
+              <h2>Details</h2>
+            </div>
+            {
+              facts.details.length > 0 ? (
+                <dl class="fact-grid">
+                  {facts.details.map((fact) => (
+                    <div class="fact-cell">
+                      <dt class="fact-label">{fact.label}</dt>
+                      <dd class="mono fact-value">{fact.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null
+            }
+            {
+              facts.playstyles.length > 0 ? (
+                <>
+                  <p class="fact-subhead">Your times</p>
+                  <dl class="fact-grid">
+                    {facts.playstyles.map((fact) => (
+                      <div class="fact-cell">
+                        <dt class="fact-label">{fact.label}</dt>
+                        <dd class="mono fact-value">{fact.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </>
+              ) : null
+            }
+          </section>
         ) : null
       }
 
       {
-        item.mediaType === "show" && seasons.length > 0 ? (
+        hasSeasonProgress ? (
           <section>
             <div class="section-head">
               <h2>Season progress</h2>
               <span class="mono meta">
                 {details?.watchedEpisodes ?? 0}
                 {details?.airedEpisodes != null ? ` / ${details.airedEpisodes}` : ""} aired episodes
+                {details?.remainingEpisodes != null ? ` · ${details.remainingEpisodes} left` : ""}
               </span>
             </div>
             {seasons.map((season) => (
@@ -288,6 +270,7 @@ const reviewLabel = item.primarySource === "hltb" ? "Review" : null;
           <section>
             <div class="section-head">
               <h2>Achievements</h2>
+              {achievementHeader ? <span class="mono meta">{achievementHeader}</span> : null}
             </div>
             <div class="table-scroll">
             <table class="ledger">

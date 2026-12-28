@@ -458,9 +458,10 @@ textarea {
 
 .section-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: 1rem;
+  gap: 0.35rem 1rem;
   margin: 2rem 0 0.9rem;
   padding-bottom: 0.45rem;
   border-bottom: 1px solid var(--rule);
@@ -468,6 +469,7 @@ textarea {
 
 .section-head h2 {
   margin: 0;
+  min-width: 0;
   font-size: 1.35rem;
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -680,31 +682,102 @@ textarea {
   padding: 1.4rem 0 3rem;
 }
 
+.item-sheet > * {
+  min-width: 0;
+}
+
 .item-sheet h1 {
   margin: 0.35rem 0 0.7rem;
   font-size: clamp(2.3rem, 5vw, 4rem);
 }
 
-.kv {
-  width: 100%;
-  margin-top: 0.85rem;
-  border-collapse: collapse;
+.item-aside {
+  display: grid;
+  align-content: start;
+  gap: 0.9rem;
 }
 
-.kv th,
-.kv td {
-  border: 1px solid var(--hairline);
-  padding: 0.45rem 0.55rem;
-  text-align: left;
+.item-personal {
+  margin: 0;
 }
 
-.kv th {
-  width: 38%;
-  background: var(--paper-subtle);
+.item-personal > div {
+  display: grid;
+  grid-template-columns: minmax(4.6rem, 6.4rem) minmax(0, 1fr);
+  gap: 0.55rem 0.7rem;
+  align-items: start;
+  padding: 0.42rem 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.item-personal dt,
+.fact-grid dt,
+.fact-label {
+  margin: 0;
+  color: var(--ink-muted);
   font-family: var(--font-mono);
   font-size: 0.7rem;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.item-personal dd,
+.fact-grid dd,
+.fact-value {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-personal dd {
+  text-align: right;
+  font-size: 0.78rem;
+}
+
+.item-sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.28rem;
+}
+
+.item-sources a,
+.item-sources span {
   color: var(--ink-muted);
+  font-size: 0.74rem;
+}
+
+.item-sources a:hover {
+  color: var(--accent-text);
+}
+
+.item-review {
+  margin-top: 0.35rem;
+}
+
+.fact-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.95rem 1.35rem;
+  margin: 0;
+}
+
+.fact-subhead {
+  margin: 1.15rem 0 0.7rem;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.fact-cell {
+  min-width: 0;
+}
+
+.fact-value {
+  margin-top: 0.22rem;
+  font-size: 0.86rem;
 }
 
 .tag-row {
@@ -826,6 +899,10 @@ textarea {
     grid-template-columns: 1fr;
   }
 
+  .fact-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .column-chart {
     grid-template-columns: repeat(6, minmax(0, 1fr));
     min-height: 0;
@@ -862,6 +939,10 @@ textarea {
   }
 
   .card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fact-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
