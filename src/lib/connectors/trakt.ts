@@ -376,6 +376,7 @@ export function mergeTraktSyncDetails(stored: MediaDetails | null, bulk: MediaDe
       seasonsFetchedAt: refresh ? null : stored.seasonsFetchedAt,
       seasonsMissing: refresh ? false : stored.seasonsMissing,
       peopleFetchedAt: stored.peopleFetchedAt ?? merged.peopleFetchedAt,
+      peoplePrincipalAt: stored.peoplePrincipalAt ?? merged.peoplePrincipalAt,
       peopleMissing: stored.peopleMissing,
       overviewFetchedAt: stored.overviewFetchedAt ?? merged.overviewFetchedAt,
       overviewMissing: merged.overview ? false : stored.overviewMissing || merged.overviewMissing,
@@ -387,6 +388,8 @@ export function mergeTraktSyncDetails(stored: MediaDetails | null, bulk: MediaDe
   }
   return compactDetails({
     ...merged,
+    peopleFetchedAt: stored.peopleFetchedAt ?? merged.peopleFetchedAt,
+    peoplePrincipalAt: stored.peoplePrincipalAt ?? merged.peoplePrincipalAt,
     peopleMissing: stored.peopleMissing || merged.peopleMissing,
     seasonsMissing: stored.seasonsMissing || merged.seasonsMissing,
     overviewFetchedAt: stored.overviewFetchedAt ?? merged.overviewFetchedAt,

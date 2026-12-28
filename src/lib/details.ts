@@ -35,6 +35,7 @@ export type MediaDetails = {
   cast: PersonCredit[];
   crew: PersonCredit[];
   peopleFetchedAt: string | null;
+  peoplePrincipalAt: string | null;
   seasonsFetchedAt: string | null;
   overviewFetchedAt: string | null;
   lastUpdatedAt: string | null;
@@ -111,6 +112,7 @@ export function emptyDetails(): MediaDetails {
     cast: [],
     crew: [],
     peopleFetchedAt: null,
+    peoplePrincipalAt: null,
     seasonsFetchedAt: null,
     overviewFetchedAt: null,
     lastUpdatedAt: null,
@@ -237,18 +239,47 @@ export function isPrincipalCrewRole(role: string | null | undefined): boolean {
   return PRINCIPAL_CREW_ROLES.has(role.trim().toLowerCase());
 }
 
+const CREW_ROLE_RANK: Record<string, number> = {
+  director: 0,
+  creator: 0,
+  "created by": 0,
+  screenplay: 1,
+  writer: 1,
+  writers: 1,
+  story: 1,
+  teleplay: 1,
+  "original story": 1,
+  novel: 2,
+  book: 2,
+  "comic book": 2,
+  author: 2,
+  "original novel": 2,
+  "source material": 2,
+  composer: 3,
+  "original music composer": 3,
+  music: 3,
+  "director of photography": 3,
+  cinematographer: 3,
+};
+
+export function crewRoleRank(role: string | null | undefined): number {
+  if (!role) return 99;
+  return CREW_ROLE_RANK[role.trim().toLowerCase()] ?? 99;
+}
+
 export function principalCrew(crew: PersonCredit[], limit = 8): PersonCredit[] {
-  const seen = new Set<string>();
-  const selected: PersonCredit[] = [];
+  const byName = new Map<string, { name: string; role: string }>();
   for (const person of crew) {
-    if (!isPrincipalCrewRole(person.role)) continue;
-    const key = `${person.name.toLowerCase()}::${person.role?.toLowerCase() ?? ""}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    selected.push(person);
-    if (selected.length >= limit) break;
+    if (!isPrincipalCrewRole(person.role) || !person.role) continue;
+    const key = person.name.toLowerCase();
+    const existing = byName.get(key);
+    if (!existing || crewRoleRank(person.role) < crewRoleRank(existing.role)) {
+      byName.set(key, { name: person.name, role: person.role });
+    }
   }
-  return selected;
+  return [...byName.values()]
+    .sort((left, right) => crewRoleRank(left.role) - crewRoleRank(right.role) || left.name.localeCompare(right.name))
+    .slice(0, limit);
 }
 
 function seasons(value: unknown): SeasonProgress[] {
@@ -317,6 +348,7 @@ export function normalizeDetails(input: Record<string, unknown>): MediaDetails {
     cast: people(input.cast),
     crew: people(input.crew),
     peopleFetchedAt: stringOrNull(input.peopleFetchedAt),
+    peoplePrincipalAt: stringOrNull(input.peoplePrincipalAt),
     seasonsFetchedAt: stringOrNull(input.seasonsFetchedAt),
     overviewFetchedAt: stringOrNull(input.overviewFetchedAt),
     lastUpdatedAt: stringOrNull(input.lastUpdatedAt),

@@ -81,16 +81,16 @@ export function peopleFromPayload(payload: unknown): { cast: PersonCredit[]; cre
       const jobs = [...(row.jobs ?? []), row.job, department]
         .map((job) => plainText(job))
         .filter((job): job is string => Boolean(job));
-      const role = jobs.find((job) => isPrincipalCrewRole(job)) ?? null;
-      if (!role) continue;
-      crew.push({ name, role });
+      const roles = jobs.filter((job) => isPrincipalCrewRole(job));
+      for (const role of roles) crew.push({ name, role });
     }
   }
   return { cast, crew: principalCrew(crew) };
 }
 
 function needsPeople(details: MediaDetails | null): boolean {
-  return !details?.peopleFetchedAt && !details?.peopleMissing;
+  if (details?.peopleMissing) return false;
+  return !details?.peopleFetchedAt || !details.peoplePrincipalAt;
 }
 
 function needsSeasons(mediaType: string, details: MediaDetails | null): boolean {
@@ -297,6 +297,7 @@ async function hydrateNow(mediaItemId: number): Promise<void> {
               cast: credits.cast,
               crew: credits.crew,
               peopleFetchedAt: new Date().toISOString(),
+              peoplePrincipalAt: new Date().toISOString(),
             }),
           ) ?? patch;
       }

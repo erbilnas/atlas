@@ -44,4 +44,47 @@ describe("item page display helpers", () => {
       { name: "Frank Herbert", role: "Novel" },
     ]);
   });
+
+  it("orders crew by role priority and applies the limit after sorting", () => {
+    const crew = principalCrew(
+      [
+        { name: "Hans Zimmer", role: "Original Music Composer" },
+        { name: "Greig Fraser", role: "Director of Photography" },
+        { name: "Frank Herbert", role: "Novel" },
+        { name: "Jon Spaihts", role: "Screenplay" },
+        { name: "Denis Villeneuve", role: "Director" },
+        { name: "Denis Villeneuve", role: "Screenplay" },
+        { name: "Pat Writer", role: "Writer" },
+      ],
+      4,
+    );
+    expect(crew).toEqual([
+      { name: "Denis Villeneuve", role: "Director" },
+      { name: "Jon Spaihts", role: "Screenplay" },
+      { name: "Pat Writer", role: "Writer" },
+      { name: "Frank Herbert", role: "Novel" },
+    ]);
+  });
+
+  it("orders Trakt people by role even when composer departments arrive first", () => {
+    const credits = peopleFromPayload({
+      cast: [],
+      crew: {
+        sound: [{ person: { name: "Hans Zimmer" }, jobs: ["Original Music Composer"] }],
+        camera: [{ person: { name: "Greig Fraser" }, jobs: ["Director of Photography"] }],
+        writing: [
+          { person: { name: "Frank Herbert" }, jobs: ["Novel"] },
+          { person: { name: "Jon Spaihts" }, jobs: ["Screenplay"] },
+        ],
+        directing: [{ person: { name: "Denis Villeneuve" }, jobs: ["Director"] }],
+      },
+    });
+    expect(credits.crew.map((person) => person.name)).toEqual([
+      "Denis Villeneuve",
+      "Jon Spaihts",
+      "Frank Herbert",
+      "Greig Fraser",
+      "Hans Zimmer",
+    ]);
+  });
 });

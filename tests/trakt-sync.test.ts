@@ -287,4 +287,26 @@ describe("Trakt sync details", () => {
     expect(merged?.overview).toBe("Stored anthology overview.");
     expect(merged?.overviewFetchedAt).toBe("2026-12-20T00:00:00.000Z");
   });
+
+  it("keeps refreshed principal crew and the people marker across a later sync", () => {
+    const stored = compactDetails({
+      ...emptyDetails(),
+      peopleFetchedAt: "2026-12-28T00:00:00.000Z",
+      peoplePrincipalAt: "2026-12-28T00:00:00.000Z",
+      crew: [
+        { name: "Denis Villeneuve", role: "Director" },
+        { name: "Jon Spaihts", role: "Screenplay" },
+        { name: "Frank Herbert", role: "Novel" },
+        { name: "Hans Zimmer", role: "Original Music Composer" },
+      ],
+    });
+    const bulk = compactDetails({
+      ...emptyDetails(),
+      lastWatchedAt: "2026-12-28",
+    });
+    const merged = mergeTraktSyncDetails(stored, bulk);
+    expect(merged?.peoplePrincipalAt).toBe("2026-12-28T00:00:00.000Z");
+    expect(merged?.peopleFetchedAt).toBe("2026-12-28T00:00:00.000Z");
+    expect(merged?.crew).toEqual(stored.crew);
+  });
 });
