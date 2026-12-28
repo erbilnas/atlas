@@ -17,7 +17,7 @@ Local notes, tags, extra playtime, custom dates, and favorites live in `user_ext
 
 ## Stack
 
-- Astro 5 with server output and the Node standalone adapter
+- Astro 7 with server output and the Node standalone adapter
 - React 19 islands for library filters and the admin panel
 - Tailwind CSS v4
 - SQLite via `better-sqlite3` and Drizzle ORM, WAL enabled

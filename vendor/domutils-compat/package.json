@@ -1,0 +1,17 @@
+{
+  "name": "domutils-compat",
+  "version": "4.1.2",
+  "private": true,
+  "description": "Re-export patched domutils 4.1.2 and restore isTag for cheerio 1.2.",
+  "type": "module",
+  "main": "./index.cjs",
+  "module": "./index.js",
+  "exports": {
+    "require": "./index.cjs",
+    "import": "./index.js"
+  },
+  "dependencies": {
+    "domhandler": "^5.0.3",
+    "domutils-v4": "npm:domutils@4.1.2"
+  }
+}
