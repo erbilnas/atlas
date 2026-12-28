@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import GlobalSearch from "../components/GlobalSearch";
 import { views } from "../lib/views";
 
 interface Props {
@@ -51,7 +52,10 @@ const links = [
             ))
           }
         </nav>
-        <a class="nav-admin" href="/admin" aria-current={current === "/admin" ? "page" : undefined}>ADMIN</a>
+        <div class="masthead-tools">
+          <GlobalSearch client:load />
+          <a class="nav-admin" href="/admin" aria-current={current === "/admin" ? "page" : undefined}>ADMIN</a>
+        </div>
         <details class="nav-drawer">
           <summary>MENU</summary>
           <nav class="nav-drawer-panel" aria-label="Primary mobile">
@@ -74,11 +78,13 @@ const links = [
         </details>
       </div>
       <nav class="shell view-links" aria-label="Views">
-        {views.map((view) => (
-          <a href={view.href} aria-current={current === view.href ? "page" : undefined}>
-            {view.label}
-          </a>
-        ))}
+        {
+          views.map((view) => (
+            <a href={view.href} aria-current={current === view.href ? "page" : undefined}>
+              {view.label}
+            </a>
+          ))
+        }
       </nav>
     </header>
     <main class="shell">

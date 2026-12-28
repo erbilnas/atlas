@@ -6,15 +6,17 @@ interface Props {
   title: string;
   count: number;
   lastSync: string | null;
+  meta?: string;
 }
 
-const { index, title, count, lastSync } = Astro.props;
+const { index, title, count, lastSync, meta } = Astro.props;
 const padded = String(count).padStart(2, "0");
 const stamp = formatStamp(lastSync) ?? "never";
+const line = meta ?? `${padded} titles · last sync ${stamp}`;
 ---
 
 <header class="catalog-head">
   <p class="kicker">{index} / {title}</p>
   <h1 class="display">{title}</h1>
-  <p class="meta">{padded} titles · last sync {stamp}</p>
+  <p class="meta">{line}</p>
 </header>

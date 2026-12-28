@@ -38,9 +38,14 @@ const CATEGORY_ORDER: MediaType[] = ["game", "movie", "show", "book", "boardgame
 const STATUS_ORDER = ["playing", "watching", "reading", "completed", "backlog", "watchlist", "retired"];
 export const ACTIVE_PREVIEW_LIMIT = 16;
 export const IN_PROGRESS_STATUSES = ["playing", "watching", "reading"] as const;
+export const FINISHED_STATUS = "completed";
 
 export function isInProgressStatus(status: string): boolean {
   return (IN_PROGRESS_STATUSES as readonly string[]).includes(status);
+}
+
+export function isFinishedStatus(status: string): boolean {
+  return status === FINISHED_STATUS;
 }
 
 export function previewActiveItems<T>(items: T[], limit = ACTIVE_PREVIEW_LIMIT): T[] {
@@ -114,17 +119,17 @@ export function aggregateDashboard(items: DashboardItem[], now = new Date()): Da
   for (const item of items) {
     const details = parseDetailsJson(item.detailsJson);
     if (!details) continue;
-    if (item.status === "completed") {
+    if (isFinishedStatus(item.status)) {
       for (const genre of details.genres) {
         const key = titleCaseLabel(genre);
         if (!key) continue;
         genreCounts.set(key, (genreCounts.get(key) ?? 0) + 1);
       }
     }
-    if (details.pages && details.pages > 0 && item.mediaType === "book" && item.status === "completed") {
+    if (details.pages && details.pages > 0 && item.mediaType === "book" && isFinishedStatus(item.status)) {
       pages += details.pages;
     }
-    if (item.mediaType === "movie" && item.status === "completed" && details.runtimeMinutes) {
+    if (item.mediaType === "movie" && isFinishedStatus(item.status) && details.runtimeMinutes) {
       watchMinutes += details.runtimeMinutes * Math.max(details.plays ?? 1, 1);
     }
     if (item.mediaType === "show" && details.runtimeMinutes && details.watchedEpisodes) {
@@ -138,7 +143,7 @@ export function aggregateDashboard(items: DashboardItem[], now = new Date()): Da
     .slice(0, 8);
 
   const playtimeMinutes = items.reduce((sum, item) => sum + (item.playtimeMinutes ?? 0), 0);
-  const completed = items.filter((item) => item.status === "completed").length;
+  const completed = items.filter((item) => isFinishedStatus(item.status)).length;
   const inProgress = items.filter((item) => ["playing", "watching", "reading"].includes(item.status)).length;
 
   return {
