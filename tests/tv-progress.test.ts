@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildShowProgress,
   mergeWatchedProgress,
+  overlaySeasonCatalog,
   tvShowWatchStatus,
   watchedRegularEpisodeCount,
 } from "../src/lib/tv-progress";
@@ -69,5 +70,31 @@ describe("TV show progress", () => {
     expect(merged.remainingEpisodes).toBe(1);
     expect(merged.seasons[0]?.episodes[1]?.watched).toBe(false);
     expect(merged.seasons[0]?.episodes[0]?.title).toBe("Pilot");
+  });
+
+  it("overlays watched numbers onto season catalogs and skips empty or unaired seasons", () => {
+    const watched = buildShowProgress([{ number: 1, episodes: [{ number: 1 }] }], 2).seasons;
+    const progress = overlaySeasonCatalog(
+      watched,
+      [
+        {
+          number: 1,
+          episode_count: 2,
+          aired_episodes: 2,
+          episodes: [
+            { number: 1, title: "Pilot", first_aired: "2022-01-01T00:00:00.000Z" },
+            { number: 2, title: "Next", first_aired: "2022-01-08T00:00:00.000Z" },
+            { number: 3, title: "Later", first_aired: "2099-01-01T00:00:00.000Z" },
+          ],
+        },
+        { number: 3, episode_count: 0, aired_episodes: 0, episodes: [] },
+      ],
+      new Date("2026-12-28T00:00:00.000Z"),
+    );
+    expect(progress.seasons).toHaveLength(1);
+    expect(progress.watchedEpisodes).toBe(1);
+    expect(progress.remainingEpisodes).toBe(1);
+    expect(progress.seasons[0]?.episodes.map((episode) => episode.title)).toEqual(["Pilot", "Next"]);
+    expect(progress.seasons[0]?.episodes[1]?.watched).toBe(false);
   });
 });

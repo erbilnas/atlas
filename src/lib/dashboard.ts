@@ -1,6 +1,7 @@
 import type { MediaType } from "../db/schema";
 import { parseDetailsJson } from "./details";
 import { collectionLabel } from "./labels";
+import { titleCaseLabel } from "./text";
 
 export type DashboardItem = {
   mediaType: MediaType;
@@ -102,11 +103,14 @@ export function aggregateDashboard(items: DashboardItem[], now = new Date()): Da
   for (const item of items) {
     const details = parseDetailsJson(item.detailsJson);
     if (!details) continue;
-    for (const genre of details.genres) {
-      const key = genre.toLowerCase();
-      genreCounts.set(key, (genreCounts.get(key) ?? 0) + 1);
+    if (item.status === "completed") {
+      for (const genre of details.genres) {
+        const key = titleCaseLabel(genre);
+        if (!key) continue;
+        genreCounts.set(key, (genreCounts.get(key) ?? 0) + 1);
+      }
     }
-    if (details.pages && details.pages > 0 && item.mediaType === "book") {
+    if (details.pages && details.pages > 0 && item.mediaType === "book" && item.status === "completed") {
       pages += details.pages;
     }
     if (item.mediaType === "movie" && item.status === "completed" && details.runtimeMinutes) {

@@ -1,6 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
 import BarChart from "../components/BarChart.astro";
+import ColumnChart from "../components/ColumnChart.astro";
 import { coverUrl, getDashboard } from "../lib/queries";
 import { formatMinutes, formatStamp, statusLabel } from "../lib/labels";
 
@@ -74,7 +75,7 @@ const watchTime = formatMinutes(dash.stats.watchMinutes);
     {
       dash.stats.pages > 0 ? (
         <div>
-          <span class="mono meta">Pages</span>
+          <span class="mono meta">Pages read</span>
           <strong>{dash.stats.pages}</strong>
         </div>
       ) : null
@@ -98,7 +99,7 @@ const watchTime = formatMinutes(dash.stats.watchMinutes);
       <div class="section-head">
         <h2>Finished by month</h2>
       </div>
-      <BarChart rows={dash.stats.months.map((row) => ({ label: row.month, value: row.count }))} />
+      <ColumnChart rows={dash.stats.months.map((row) => ({ label: row.month, value: row.count }))} />
     </section>
     <section>
       <div class="section-head">

@@ -37,7 +37,33 @@ export type HltbGame = {
   date_added?: string | null;
   release_world?: string | null;
   game_image?: string | null;
+  game_type?: string | null;
+  comp_plus_g?: number;
+  comp_main_notes?: string;
+  comp_plus_notes?: string;
+  comp_100_notes?: string;
+  comp_speed_notes?: string;
+  comp_speed100_notes?: string;
+  retired_notes?: string;
 };
+
+const HLTB_PRIVATE_NOTE_KEYS = [
+  "play_notes",
+  "comp_main_notes",
+  "comp_plus_notes",
+  "comp_100_notes",
+  "comp_speed_notes",
+  "comp_speed100_notes",
+  "retired_notes",
+] as const;
+
+export function publicHltbRaw(game: HltbGame): Omit<HltbGame, (typeof HLTB_PRIVATE_NOTE_KEYS)[number]> {
+  const safe = { ...game };
+  for (const key of HLTB_PRIVATE_NOTE_KEYS) {
+    delete safe[key];
+  }
+  return safe;
+}
 
 export type ParsedHltbGame = {
   externalId: string;
@@ -155,7 +181,7 @@ export async function syncHltb(): Promise<{ processed: number; upserted: number 
         ratingRaw: game.ratingRaw,
         platform: game.platform,
         storefront: game.storefront,
-        rawJson: game.raw,
+        rawJson: publicHltbRaw(game.raw),
         detailsJson: serializeDetails(
           compactDetails({
             ...emptyDetails(),
@@ -168,10 +194,13 @@ export async function syncHltb(): Promise<{ processed: number; upserted: number 
             playtimeCoopMinutes: secondsToMinutes(game.raw.invested_co),
             playtimeMultiplayerMinutes: secondsToMinutes(game.raw.invested_mp),
             communityPlaytimeMinutes: secondsToMinutes(game.raw.comp_all),
+            communityPlusMinutes: secondsToMinutes(game.raw.comp_plus_g),
             communityScore: game.raw.review_score_g ?? null,
-            review: plainText(game.raw.review_notes) ?? plainText(game.raw.play_notes),
+            gameType: game.raw.game_type ?? null,
+            review: plainText(game.raw.review_notes),
             releaseDate: parseDate(game.raw.release_world),
             userRating: game.raw.review_score ?? null,
+            dateAdded: game.addedAt,
           }),
         ),
         coverUrl: game.coverUrl,

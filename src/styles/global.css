@@ -308,6 +308,44 @@ textarea {
   font-size: 0.75rem;
 }
 
+.column-chart {
+  list-style: none;
+  margin: 0;
+  padding: 0.4rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0.35rem;
+  align-items: end;
+  min-height: 9.5rem;
+}
+
+.column-chart li {
+  display: grid;
+  grid-template-rows: auto 6.5rem auto;
+  gap: 0.25rem;
+  justify-items: center;
+}
+
+.column-track {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 6.5rem;
+  background: var(--paper-subtle);
+  border: 1px solid var(--rule);
+}
+
+.column-fill {
+  display: block;
+  width: 100%;
+  background: var(--ink);
+}
+
+.column-value,
+.column-label {
+  font-size: 0.68rem;
+}
+
 .item-copy {
   max-width: 42rem;
   line-height: 1.45;
@@ -330,9 +368,23 @@ textarea {
 .episode {
   border: 1px solid var(--hairline);
   color: var(--ink-muted);
-  padding: 0.08rem 0.3rem;
+  min-width: 1.45rem;
+  padding: 0.08rem 0.22rem;
   font-family: var(--font-mono);
   font-size: 0.68rem;
+  text-align: center;
+}
+
+.season-block {
+  margin: 0 0 0.85rem;
+}
+
+.season-block summary {
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem 0;
 }
 
 .episode.watched {
@@ -746,6 +798,11 @@ textarea {
   .item-sheet,
   .dash-grid {
     grid-template-columns: 1fr;
+  }
+
+  .column-chart {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    min-height: 0;
   }
 
   .overview-count {

@@ -1,15 +1,16 @@
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../../db";
 import { config } from "../config";
-import { compactDetails, emptyDetails, mergeDetails, parseDetailsJson, serializeDetails, type MediaDetails, type PersonCredit } from "../details";
+import { compactDetails, emptyDetails, mergeDetails, parseDetailsJson, serializeDetails, type MediaDetails } from "../details";
 import { fetchJson, retryWaitMs, sleep } from "../http";
 import { forceRefreshTraktAccessToken, getValidTraktAccessToken } from "../oauth-tokens";
 import { clampRating, parseDate, yearFromDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
 import { plainText } from "../text";
+import { backfillTraktDetails } from "../trakt-hydrate";
 import {
   buildShowProgress,
-  mergeWatchedProgress,
+  overlayWatchedFlags,
   tvShowWatchStatus,
   type TraktWatchedSeason,
 } from "../tv-progress";
@@ -35,10 +36,12 @@ type TraktMedia = {
   released?: string;
   first_aired?: string;
   aired_episodes?: number;
+  updated_at?: string;
 };
-type WatchedMovie = { last_watched_at?: string; movie?: TraktMedia; plays?: number };
+type WatchedMovie = { last_watched_at?: string; last_updated_at?: string; movie?: TraktMedia; plays?: number };
 type WatchedShow = {
   last_watched_at?: string;
+  last_updated_at?: string;
   show?: TraktMedia;
   plays?: number;
   seasons?: TraktWatchedSeason[];
@@ -62,8 +65,6 @@ export type ParsedTraktItem = {
   details: MediaDetails | null;
   raw: unknown;
 };
-
-const HYDRATE_BUDGET = 40;
 
 const TRAKT_PAGE_LIMIT = 100;
 const TRAKT_PAGE_DELAY_MS = 150;
@@ -190,6 +191,7 @@ function mediaDetails(media: TraktMedia | undefined, extra: Partial<MediaDetails
     releaseDate: parseDate(media.released ?? media.first_aired),
     airStatus: plainText(media.status),
     airedEpisodes: typeof media.aired_episodes === "number" ? media.aired_episodes : null,
+    lastUpdatedAt: parseDate(media.updated_at),
     ...extra,
   });
 }
@@ -213,6 +215,7 @@ export function parseWatchedMovies(rows: WatchedMovie[]): ParsedTraktItem[] {
       details: mediaDetails(row.movie, {
         plays: row.plays ?? null,
         lastWatchedAt: parseDate(row.last_watched_at),
+        lastUpdatedAt: parseDate(row.last_updated_at) ?? parseDate(row.movie?.updated_at),
       }),
       raw: row,
     }));
@@ -246,6 +249,7 @@ export function parseWatchedShows(rows: WatchedShow[]): ParsedTraktItem[] {
         details: mediaDetails(row.show, {
           plays: row.plays ?? null,
           lastWatchedAt: parseDate(row.last_watched_at),
+          lastUpdatedAt: parseDate(row.last_updated_at) ?? parseDate(row.show?.updated_at),
           airedEpisodes: progress.airedEpisodes,
           watchedEpisodes: progress.watchedEpisodes,
           remainingEpisodes: progress.remainingEpisodes,
@@ -282,7 +286,7 @@ export function mergeRatings(items: ParsedTraktItem[], ratings: RatedItem[]): Pa
         tmdbId: media.ids.tmdb ?? null,
         slug: media.ids.slug ?? null,
         episodeCount: null,
-        details: mediaDetails(media, { lastWatchedAt: parseDate(row.rated_at) }),
+        details: mediaDetails(media),
         raw: row,
       });
     }
@@ -311,41 +315,11 @@ export function mergeWatchlist(items: ParsedTraktItem[], watchlist: WatchlistIte
       tmdbId: media.ids.tmdb ?? null,
       slug: media.ids.slug ?? null,
       episodeCount: null,
-      details: mediaDetails(media, { lastWatchedAt: parseDate(row.listed_at) }),
+      details: mediaDetails(media),
       raw: row,
     });
   }
   return [...byId.values()];
-}
-
-function peopleFromPayload(payload: unknown): { cast: PersonCredit[]; crew: PersonCredit[] } {
-  const body = payload && typeof payload === "object" ? (payload as { cast?: unknown; crew?: unknown }) : {};
-  const cast = Array.isArray(body.cast)
-    ? body.cast
-        .map((entry) => {
-          const row = entry as { person?: { name?: string }; characters?: string[]; character?: string };
-          const name = plainText(row.person?.name);
-          if (!name) return null;
-          const role = plainText(row.characters?.[0] ?? row.character);
-          return { name, role };
-        })
-        .filter((entry): entry is PersonCredit => Boolean(entry))
-        .slice(0, 8)
-    : [];
-  const crewRoot = body.crew && typeof body.crew === "object" ? (body.crew as Record<string, unknown>) : {};
-  const crew: PersonCredit[] = [];
-  for (const department of ["directing", "writing", "created by"]) {
-    const members = crewRoot[department];
-    if (!Array.isArray(members)) continue;
-    for (const member of members) {
-      const row = member as { person?: { name?: string }; jobs?: string[]; job?: string };
-      const name = plainText(row.person?.name);
-      if (!name) continue;
-      crew.push({ name, role: plainText(row.jobs?.[0] ?? row.job ?? department) });
-      if (crew.length >= 6) return { cast, crew };
-    }
-  }
-  return { cast, crew };
 }
 
 function storedDetails(externalId: string): MediaDetails | null {
@@ -360,79 +334,65 @@ function storedDetails(externalId: string): MediaDetails | null {
   return parseDetailsJson(item?.detailsJson);
 }
 
-async function hydrateTraktDetails(items: ParsedTraktItem[], accessToken: string | null): Promise<void> {
-  const pending = items.filter((item) => {
-    const stored = storedDetails(item.externalId);
-    const merged = mergeDetails(stored, item.details);
-    item.details = merged;
-    return !merged?.peopleFetchedAt || (item.mediaType === "show" && item.status === "watching" && !merged.progressFetchedAt);
-  });
-
-  let used = 0;
-  for (const item of pending) {
-    if (used >= HYDRATE_BUDGET) break;
-    const id = item.slug ?? item.externalId.split(":")[1];
-    if (!id) continue;
-    const kind = item.mediaType === "show" ? "shows" : "movies";
-    try {
-      if (!item.details?.peopleFetchedAt) {
-        const people = await traktFetch(`https://api.trakt.tv/${kind}/${id}/people`, accessToken);
-        const credits = peopleFromPayload(await people.json());
-        item.details = mergeDetails(item.details, compactDetails({
-          ...emptyDetails(),
-          cast: credits.cast,
-          crew: credits.crew,
-          peopleFetchedAt: new Date().toISOString(),
-        }));
-        used += 1;
-        await sleep(TRAKT_PAGE_DELAY_MS);
-      }
-      if (
-        used < HYDRATE_BUDGET &&
-        item.mediaType === "show" &&
-        item.status === "watching" &&
-        !item.details?.progressFetchedAt
-      ) {
-        const progressResponse = await traktFetch(`https://api.trakt.tv/shows/${id}/progress/watched`, accessToken);
-        const body = (await progressResponse.json()) as Parameters<typeof mergeWatchedProgress>[1];
-        const current = item.details ?? emptyDetails();
-        const mergedProgress = mergeWatchedProgress(
-          {
-            airedEpisodes: current.airedEpisodes,
-            watchedEpisodes: current.watchedEpisodes ?? 0,
-            remainingEpisodes: current.remainingEpisodes,
-            seasons: current.seasons,
-          },
-          body,
-        );
-        const nextStatus = tvShowWatchStatus({
-          airedEpisodes: mergedProgress.airedEpisodes,
-          watchedRegular: mergedProgress.watchedEpisodes,
-          hasProgress: true,
-        });
-        item.status = nextStatus;
-        item.completedAt = nextStatus === "completed" ? item.details?.lastWatchedAt ?? item.completedAt : null;
-        item.episodeCount = mergedProgress.watchedEpisodes || item.episodeCount;
-        item.details = mergeDetails(
-          item.details,
-          compactDetails({
-            ...emptyDetails(),
-            airedEpisodes: mergedProgress.airedEpisodes,
-            watchedEpisodes: mergedProgress.watchedEpisodes,
-            remainingEpisodes: mergedProgress.remainingEpisodes,
-            seasons: mergedProgress.seasons,
-            progressFetchedAt: new Date().toISOString(),
-          }),
-        );
-        used += 1;
-        await sleep(TRAKT_PAGE_DELAY_MS);
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      if (message.includes("(401)") || message.includes("(403)") || message.includes("(404)")) continue;
-      console.warn(`Trakt detail fetch skipped for ${item.externalId}: ${message}`);
-    }
+function showChanged(stored: MediaDetails, bulk: MediaDetails | null): boolean {
+  if (!bulk) return false;
+  if (bulk.lastWatchedAt && stored.lastWatchedAt && bulk.lastWatchedAt !== stored.lastWatchedAt) return true;
+  if (bulk.lastUpdatedAt && stored.lastUpdatedAt && bulk.lastUpdatedAt !== stored.lastUpdatedAt) return true;
+  if (bulk.airedEpisodes != null && stored.airedEpisodes != null && bulk.airedEpisodes !== stored.airedEpisodes) {
+    return true;
   }
+  return false;
+}
+
+export function mergeTraktSyncDetails(stored: MediaDetails | null, bulk: MediaDetails | null): MediaDetails | null {
+  if (!stored) return bulk;
+  if (!bulk) return stored;
+  const changed = showChanged(stored, bulk);
+  const merged = mergeDetails(stored, bulk);
+  if (!merged) return bulk;
+  if (!changed && stored.seasonsFetchedAt && stored.seasons.length > 0) {
+    return compactDetails({
+      ...merged,
+      seasons: stored.seasons,
+      airedEpisodes: stored.airedEpisodes ?? merged.airedEpisodes,
+      watchedEpisodes: stored.watchedEpisodes ?? merged.watchedEpisodes,
+      remainingEpisodes: stored.remainingEpisodes ?? merged.remainingEpisodes,
+      seasonsFetchedAt: stored.seasonsFetchedAt,
+      progressFetchedAt: stored.progressFetchedAt,
+      peopleFetchedAt: stored.peopleFetchedAt ?? merged.peopleFetchedAt,
+      peopleMissing: stored.peopleMissing,
+      seasonsMissing: stored.seasonsMissing,
+      cast: stored.cast.length > 0 ? stored.cast : merged.cast,
+      crew: stored.crew.length > 0 ? stored.crew : merged.crew,
+    });
+  }
+  if (changed && stored.seasonsFetchedAt && stored.seasons.some((season) => season.episodes.some((episode) => episode.title))) {
+    const seasons = overlayWatchedFlags(stored.seasons, bulk.seasons);
+    const watchedEpisodes = seasons
+      .filter((season) => season.number !== 0)
+      .reduce((sum, season) => sum + season.watched, 0);
+    const airedEpisodes = stored.airedEpisodes ?? bulk.airedEpisodes;
+    return compactDetails({
+      ...merged,
+      seasons,
+      watchedEpisodes,
+      remainingEpisodes: airedEpisodes != null ? Math.max(airedEpisodes - watchedEpisodes, 0) : merged.remainingEpisodes,
+      seasonsFetchedAt: null,
+      seasonsMissing: false,
+      peopleFetchedAt: stored.peopleFetchedAt ?? merged.peopleFetchedAt,
+      peopleMissing: stored.peopleMissing,
+      cast: stored.cast.length > 0 ? stored.cast : merged.cast,
+      crew: stored.crew.length > 0 ? stored.crew : merged.crew,
+    });
+  }
+  if (changed) {
+    return compactDetails({
+      ...merged,
+      seasonsFetchedAt: null,
+      seasonsMissing: false,
+    });
+  }
+  return merged;
 }
 
 export async function syncTrakt(): Promise<{ processed: number; upserted: number; skipped?: boolean; message?: string }> {
@@ -504,12 +464,21 @@ export async function syncTrakt(): Promise<{ processed: number; upserted: number
     [...watchMovies, ...watchShows],
   );
 
-  await hydrateTraktDetails(items, accessToken);
-
   let upserted = 0;
   for (const item of items) {
     const poster = hasReadyCachedCover(item.externalId) ? null : await tmdbPoster(item.mediaType, item.tmdbId);
-    const details = mergeDetails(storedDetails(item.externalId), item.details);
+    const stored = storedDetails(item.externalId);
+    const details = mergeTraktSyncDetails(stored, item.details);
+    if (item.mediaType === "show" && details?.seasonsFetchedAt) {
+      const nextStatus = tvShowWatchStatus({
+        airedEpisodes: details.airedEpisodes,
+        watchedRegular: details.watchedEpisodes ?? 0,
+        hasProgress: true,
+      });
+      item.status = nextStatus;
+      item.completedAt = nextStatus === "completed" ? details.lastWatchedAt ?? item.completedAt : null;
+      item.episodeCount = details.watchedEpisodes ?? item.episodeCount;
+    }
     await upsertMediaFromSource({
       mediaType: item.mediaType,
       title: item.title,
@@ -537,6 +506,8 @@ export async function syncTrakt(): Promise<{ processed: number; upserted: number
     });
     upserted += 1;
   }
+
+  await backfillTraktDetails();
 
   return { processed: items.length, upserted };
 }

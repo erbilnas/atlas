@@ -29,6 +29,13 @@
       "when": 1766876400000,
       "tag": "0003_details_json",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1766880000000,
+      "tag": "0004_strip_private_notes",
+      "breakpoints": true
     }
   ]
 }

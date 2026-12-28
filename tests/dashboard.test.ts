@@ -66,6 +66,34 @@ describe("dashboard aggregation", () => {
     expect(stats.pages).toBe(304);
     expect(stats.watchMinutes).toBe(120 + 200);
     expect(stats.playtimeMinutes).toBe(120);
-    expect(stats.genres[0]).toEqual({ genre: "drama", count: 2 });
+    expect(stats.genres[0]).toEqual({ genre: "Drama", count: 1 });
+  });
+
+  it("counts pages only for read books and ignores unread genre rows", () => {
+    const stats = aggregateDashboard(
+      [
+        {
+          mediaType: "book",
+          status: "reading",
+          rating: null,
+          playtimeMinutes: null,
+          completedAt: null,
+          addedAt: "2026-12-01",
+          detailsJson: serializeDetails(compactDetails({ ...emptyDetails(), pages: 400, genres: ["science-fiction"] })),
+        },
+        {
+          mediaType: "book",
+          status: "completed",
+          rating: null,
+          playtimeMinutes: null,
+          completedAt: "2026-12-04",
+          addedAt: "2026-11-01",
+          detailsJson: serializeDetails(compactDetails({ ...emptyDetails(), pages: 120, genres: ["science-fiction"] })),
+        },
+      ],
+      new Date("2026-12-28T00:00:00.000Z"),
+    );
+    expect(stats.pages).toBe(120);
+    expect(stats.genres).toEqual([{ genre: "Science fiction", count: 1 }]);
   });
 });

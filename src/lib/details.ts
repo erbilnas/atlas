@@ -1,4 +1,6 @@
 import type { SeasonProgress, ShowProgress } from "./tv-progress";
+import { unwrapGoodreadsValue } from "./csv";
+import { parseDate } from "./normalize";
 import { plainText } from "./text";
 
 export type PersonCredit = {
@@ -34,6 +36,10 @@ export type MediaDetails = {
   crew: PersonCredit[];
   peopleFetchedAt: string | null;
   progressFetchedAt: string | null;
+  seasonsFetchedAt: string | null;
+  lastUpdatedAt: string | null;
+  peopleMissing: boolean;
+  seasonsMissing: boolean;
   platform: string | null;
   storefront: string | null;
   playCount: number | null;
@@ -43,7 +49,9 @@ export type MediaDetails = {
   playtimeCoopMinutes: number | null;
   playtimeMultiplayerMinutes: number | null;
   communityPlaytimeMinutes: number | null;
+  communityPlusMinutes: number | null;
   communityScore: number | null;
+  gameType: string | null;
   authors: string | null;
   isbn: string | null;
   publisher: string | null;
@@ -102,6 +110,10 @@ export function emptyDetails(): MediaDetails {
     crew: [],
     peopleFetchedAt: null,
     progressFetchedAt: null,
+    seasonsFetchedAt: null,
+    lastUpdatedAt: null,
+    peopleMissing: false,
+    seasonsMissing: false,
     platform: null,
     storefront: null,
     playCount: null,
@@ -111,7 +123,9 @@ export function emptyDetails(): MediaDetails {
     playtimeCoopMinutes: null,
     playtimeMultiplayerMinutes: null,
     communityPlaytimeMinutes: null,
+    communityPlusMinutes: null,
     communityScore: null,
+    gameType: null,
     authors: null,
     isbn: null,
     publisher: null,
@@ -258,6 +272,10 @@ export function normalizeDetails(input: Record<string, unknown>): MediaDetails {
     crew: people(input.crew),
     peopleFetchedAt: stringOrNull(input.peopleFetchedAt),
     progressFetchedAt: stringOrNull(input.progressFetchedAt),
+    seasonsFetchedAt: stringOrNull(input.seasonsFetchedAt),
+    lastUpdatedAt: stringOrNull(input.lastUpdatedAt),
+    peopleMissing: input.peopleMissing === true,
+    seasonsMissing: input.seasonsMissing === true,
     platform: stringOrNull(input.platform),
     storefront: stringOrNull(input.storefront),
     playCount: numberOrNull(input.playCount),
@@ -267,7 +285,9 @@ export function normalizeDetails(input: Record<string, unknown>): MediaDetails {
     playtimeCoopMinutes: numberOrNull(input.playtimeCoopMinutes),
     playtimeMultiplayerMinutes: numberOrNull(input.playtimeMultiplayerMinutes),
     communityPlaytimeMinutes: numberOrNull(input.communityPlaytimeMinutes),
+    communityPlusMinutes: numberOrNull(input.communityPlusMinutes),
     communityScore: numberOrNull(input.communityScore),
+    gameType: stringOrNull(input.gameType),
     authors: stringOrNull(input.authors),
     isbn: stringOrNull(input.isbn),
     publisher: stringOrNull(input.publisher),
@@ -313,6 +333,10 @@ export function compactDetails(details: MediaDetails): MediaDetails {
       }
       continue;
     }
+    if (typeof value === "boolean") {
+      if (value) Object.assign(compact, { [key]: true });
+      continue;
+    }
     if (value != null && value !== "") {
       Object.assign(compact, { [key]: value });
     }
@@ -353,7 +377,14 @@ export function mergeDetails(base: MediaDetails | null, patch: MediaDetails | nu
 
 function csvString(row: Record<string, unknown>, key: string): string | null {
   const value = row[key];
-  return typeof value === "string" && value.trim() ? plainText(value) : null;
+  if (typeof value !== "string") return null;
+  const unwrapped = unwrapGoodreadsValue(value);
+  return unwrapped ? plainText(unwrapped) : null;
+}
+
+function csvDate(row: Record<string, unknown>, key: string): string | null {
+  const value = csvString(row, key);
+  return parseDate(value?.replaceAll("/", "-"));
 }
 
 function csvNumber(row: Record<string, unknown>, key: string): number | null {
@@ -403,10 +434,13 @@ function detailsFromHltb(game: Record<string, unknown>): MediaDetails | null {
     playtimeCoopMinutes: minutesFromSeconds(game.invested_co),
     playtimeMultiplayerMinutes: minutesFromSeconds(game.invested_mp),
     communityPlaytimeMinutes: minutesFromSeconds(game.comp_all),
+    communityPlusMinutes: minutesFromSeconds(game.comp_plus_g),
     communityScore: numberOrNull(game.review_score_g),
-    review: stringOrNull(game.review_notes) ?? stringOrNull(game.play_notes),
+    gameType: stringOrNull(game.game_type),
+    review: stringOrNull(game.review_notes),
     releaseDate: stringOrNull(game.release_world),
     userRating: numberOrNull(game.review_score),
+    dateAdded: parseDate(typeof game.date_added === "string" ? game.date_added : null),
   });
 }
 
@@ -422,8 +456,8 @@ function detailsFromGoodreads(record: Record<string, unknown>): MediaDetails | n
     pages: numberOrNull(record.pages) ?? csvNumber(row, "Number of Pages"),
     yearPublished: csvNumber(row, "Year Published"),
     originalYear: csvNumber(row, "Original Publication Year"),
-    dateRead: csvString(row, "Date Read"),
-    dateAdded: csvString(row, "Date Added"),
+    dateRead: csvDate(row, "Date Read"),
+    dateAdded: csvDate(row, "Date Added"),
     bookshelves: shelves || null,
     review: stringOrNull(record.review) ?? csvString(row, "My Review"),
     readCount: csvNumber(row, "Read Count"),
@@ -465,7 +499,6 @@ function detailsFromTheater(record: Record<string, unknown>): MediaDetails | nul
     ...emptyDetails(),
     userRating: numberOrNull(record.userRating),
     communityRating: numberOrNull(record.communityRating),
-    venue: stringOrNull(record.venue),
     overview: stringOrNull(record.overview),
     genres: stringList(record.genres),
   });
@@ -517,6 +550,7 @@ function detailsFromTraktRaw(record: Record<string, unknown>): MediaDetails | nu
     airStatus: stringOrNull(media.status),
     plays: numberOrNull(item.plays),
     lastWatchedAt: stringOrNull(item.last_watched_at),
+    lastUpdatedAt: stringOrNull(item.last_updated_at) ?? stringOrNull(media.updated_at),
     airedEpisodes: aired,
     watchedEpisodes: watchedEpisodes || numberOrNull(record.episodeCount),
     remainingEpisodes: aired != null && watchedEpisodes ? Math.max(aired - watchedEpisodes, 0) : null,
