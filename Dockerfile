@@ -3,6 +3,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
+COPY vendor ./vendor
 RUN npm ci
 
 FROM node:22-slim AS build
@@ -18,6 +19,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
+COPY vendor ./vendor
 RUN npm ci --omit=dev
 
 FROM node:22-slim AS runner
@@ -27,6 +29,7 @@ ENV HOST=0.0.0.0
 ENV PORT=3000
 ENV ATLAS_DATA_DIR=/app/data
 COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=prod-deps /app/vendor ./vendor
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/drizzle ./drizzle
 COPY package.json ./

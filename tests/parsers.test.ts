@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+import * as cheerio from "cheerio";
 import { describe, expect, it } from "vitest";
 import { parseBggCollection, parseBggPlays } from "../src/lib/connectors/bgg";
 import { parseExophasePayload } from "../src/lib/connectors/exophase";
@@ -68,6 +70,26 @@ describe("source parsers", () => {
       { id: 7, title: "Grand Theft Auto VI", normalizedTitle: "grand theft auto vi" },
     ]);
     expect(match).toEqual({ mediaItemId: 7, confidence: 100 });
+  });
+
+  it("keeps cheerio selectors working through the domutils compat shim", () => {
+    const require = createRequire(import.meta.url);
+    const { isTag } = require("domutils") as { isTag: (node: { type?: string }) => boolean };
+    const html = readFileSync(path.join(fixtures, "tiyatrolar-watched.html"), "utf8");
+    const $ = cheerio.load(html);
+    const first = $("li.follow-item").first();
+    const firstNode = first.get(0);
+    if (!firstNode) throw new Error("expected a cheerio element node");
+    expect(isTag(firstNode)).toBe(true);
+    expect(first.find('a[href*="/tiyatro/"]').attr("href")).toContain("/tiyatro/dogu-ekspresinde-cinayet");
+    expect(first.find("h6").text()).toBe("Dogu Ekspresinde Cinayet");
+    expect($("figure.rating").filter((_, node) => !$(node).hasClass("hidden")).length).toBeGreaterThan(0);
+
+    const xml = cheerio.load(readFileSync(path.join(fixtures, "bgg-collection.xml"), "utf8"), { xml: true });
+    const item = xml("item").first();
+    expect(item.attr("objectid")).toBe("174430");
+    expect(item.find("name").first().text()).toBe("Gloomhaven");
+    expect(item.find("stats > rating").attr("value")).toBe("9.2");
   });
 
   it("parses Trakt watched movies", () => {
