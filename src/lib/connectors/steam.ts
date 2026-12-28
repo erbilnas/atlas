@@ -7,6 +7,8 @@ import { linkSteamLibraryToGames } from "../matching";
 import { nowIso } from "../normalize";
 
 const STORE_BATCH_SIZE = 80;
+const COVER_CONCURRENCY = 6;
+const UNPLAYED_COVER_BUDGET = 80;
 const STEAM_ASSET_HOST = "https://shared.steamstatic.com/store_item_assets/";
 
 export type SteamOwnedGame = {
@@ -204,19 +206,67 @@ export function canPruneSteamRows(previousCount: number, nextCount: number): boo
   return nextCount >= Math.ceil(previousCount * 0.5);
 }
 
+export function steamIdsFingerprint(ids: number[]): string {
+  return [...new Set(ids)].sort((left, right) => left - right).join(",");
+}
+
+export function decideSteamPrune(
+  previousCount: number,
+  nextIds: number[],
+  pending?: { pendingCount: number | null; pendingFingerprint: string | null } | null,
+): {
+  prune: boolean;
+  skipped: boolean;
+  pendingCount: number | null;
+  pendingFingerprint: string | null;
+} {
+  const nextCount = nextIds.length;
+  if (nextCount <= 0) {
+    return { prune: false, skipped: false, pendingCount: null, pendingFingerprint: null };
+  }
+  if (canPruneSteamRows(previousCount, nextCount)) {
+    return { prune: true, skipped: false, pendingCount: null, pendingFingerprint: null };
+  }
+  const fingerprint = steamIdsFingerprint(nextIds);
+  if (pending?.pendingCount === nextCount && pending.pendingFingerprint === fingerprint) {
+    return { prune: true, skipped: false, pendingCount: null, pendingFingerprint: null };
+  }
+  return { prune: false, skipped: true, pendingCount: nextCount, pendingFingerprint: fingerprint };
+}
+
 export function redactSteamUrl(url: string): string {
   return url.replace(/([?&]key=)[^&]*/gi, "$1REDACTED");
 }
 
-async function steamJson(url: string): Promise<unknown> {
-  const response = await fetch(url, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(30000),
-  });
-  if (!response.ok) {
-    throw new Error(`Steam request failed (${response.status})`);
+export async function mapPool<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
+  if (items.length === 0) return;
+  let index = 0;
+  async function run(): Promise<void> {
+    while (index < items.length) {
+      const current = items[index];
+      index += 1;
+      if (current === undefined) return;
+      await worker(current);
+    }
   }
-  return response.json();
+  const workers = Array.from({ length: Math.min(Math.max(limit, 1), items.length) }, () => run());
+  await Promise.all(workers);
+}
+
+async function steamJson(url: string): Promise<unknown> {
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) {
+      throw new Error(`Steam request failed (${response.status})`);
+    }
+    return response.json();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Steam request failed";
+    throw new Error(redactSteamUrl(message));
+  }
 }
 
 async function fetchOwnedGames(): Promise<SteamOwnedGame[]> {
@@ -238,8 +288,9 @@ async function fetchWishlist(): Promise<SteamWishlistItem[]> {
   return parseWishlist(payload);
 }
 
-async function fetchStoreItems(appIds: number[]): Promise<Map<number, SteamStoreItem>> {
-  const merged = new Map<number, SteamStoreItem>();
+async function fetchStoreItems(appIds: number[]): Promise<{ store: Map<number, SteamStoreItem>; failedBatches: number }> {
+  const store = new Map<number, SteamStoreItem>();
+  let failedBatches = 0;
   for (let index = 0; index < appIds.length; index += STORE_BATCH_SIZE) {
     const batch = appIds.slice(index, index + STORE_BATCH_SIZE);
     const input = {
@@ -250,17 +301,115 @@ async function fetchStoreItems(appIds: number[]): Promise<Map<number, SteamStore
     const url = `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(
       JSON.stringify(input),
     )}`;
-    const payload = await steamJson(url);
-    for (const [appId, item] of parseStoreItems(payload)) {
-      merged.set(appId, item);
+    try {
+      const payload = await steamJson(url);
+      for (const [appId, item] of parseStoreItems(payload)) {
+        store.set(appId, item);
+      }
+    } catch {
+      failedBatches += 1;
     }
     if (index + STORE_BATCH_SIZE < appIds.length) await sleep(200);
   }
-  return merged;
+  return { store, failedBatches };
 }
 
-async function cachedCover(url: string | null | undefined): Promise<number | null> {
-  return cacheImage(url, "steam");
+function readPruneGuard(scope: "library" | "wishlist") {
+  return getDb().select().from(schema.steamPruneGuard).where(eq(schema.steamPruneGuard.scope, scope)).get();
+}
+
+function writePruneGuard(
+  scope: "library" | "wishlist",
+  pendingCount: number | null,
+  pendingFingerprint: string | null,
+): void {
+  const db = getDb();
+  const existing = readPruneGuard(scope);
+  if (existing) {
+    db.update(schema.steamPruneGuard)
+      .set({ pendingCount, pendingFingerprint })
+      .where(eq(schema.steamPruneGuard.scope, scope))
+      .run();
+    return;
+  }
+  db.insert(schema.steamPruneGuard).values({ scope, pendingCount, pendingFingerprint }).run();
+}
+
+function applySteamPrune(scope: "library" | "wishlist", previousCount: number, nextIds: number[], notes: string[]): void {
+  const decision = decideSteamPrune(previousCount, nextIds, readPruneGuard(scope));
+  writePruneGuard(scope, decision.pendingCount, decision.pendingFingerprint);
+  if (decision.prune) {
+    pruneMissing(scope, nextIds);
+    return;
+  }
+  if (decision.skipped) {
+    notes.push(
+      `${scope === "library" ? "Library" : "Wishlist"} prune skipped until the smaller result is confirmed.`,
+    );
+  }
+}
+
+type CoverJob = {
+  table: "library" | "wishlist";
+  appId: number;
+  url: string;
+};
+
+function reuseLinkedLibraryCovers(): void {
+  const db = getDb();
+  const rows = db.select().from(schema.steamLibrary).all();
+  for (const row of rows) {
+    if (row.coverImageId || row.mediaItemId == null) continue;
+    const media = db.select({ coverImageId: schema.mediaItems.coverImageId }).from(schema.mediaItems).where(eq(schema.mediaItems.id, row.mediaItemId)).get();
+    if (!media?.coverImageId) continue;
+    db.update(schema.steamLibrary).set({ coverImageId: media.coverImageId }).where(eq(schema.steamLibrary.appId, row.appId)).run();
+  }
+}
+
+export async function fillSteamCovers(): Promise<{ filled: number; deferred: number; failed: number }> {
+  reuseLinkedLibraryCovers();
+  const db = getDb();
+  const wishlistJobs: CoverJob[] = [];
+  const playedJobs: CoverJob[] = [];
+  const unplayedJobs: CoverJob[] = [];
+
+  for (const row of db.select().from(schema.steamWishlist).all()) {
+    if (row.coverImageId) continue;
+    const url = row.headerImageUrl ?? steamHeaderUrl(row.appId);
+    wishlistJobs.push({ table: "wishlist", appId: row.appId, url });
+  }
+  for (const row of db.select().from(schema.steamLibrary).all()) {
+    if (row.coverImageId) continue;
+    const url = row.headerImageUrl ?? steamHeaderUrl(row.appId);
+    const job: CoverJob = { table: "library", appId: row.appId, url };
+    if (row.playtimeMinutes > 0 || row.lastPlayedAt) playedJobs.push(job);
+    else unplayedJobs.push(job);
+  }
+
+  const deferred = Math.max(0, unplayedJobs.length - UNPLAYED_COVER_BUDGET);
+  const jobs = [...wishlistJobs, ...playedJobs, ...unplayedJobs.slice(0, UNPLAYED_COVER_BUDGET)];
+  let filled = 0;
+  let failed = 0;
+
+  await mapPool(jobs, COVER_CONCURRENCY, async (job) => {
+    try {
+      const coverImageId = await cacheImage(job.url, "steam");
+      if (!coverImageId) {
+        failed += 1;
+        return;
+      }
+      if (job.table === "library") {
+        db.update(schema.steamLibrary).set({ coverImageId }).where(eq(schema.steamLibrary.appId, job.appId)).run();
+      } else {
+        db.update(schema.steamWishlist).set({ coverImageId }).where(eq(schema.steamWishlist.appId, job.appId)).run();
+      }
+      filled += 1;
+    } catch {
+      failed += 1;
+    }
+  });
+
+  return { filled, deferred, failed };
 }
 
 function pruneMissing(table: "library" | "wishlist", keepIds: number[]): void {
@@ -331,10 +480,14 @@ export async function syncSteam(): Promise<{
   const appIds = [...new Set([...(owned ?? []).map((game) => game.appId), ...(wishlist ?? []).map((item) => item.appId)])];
   let store = new Map<number, SteamStoreItem>();
   if (appIds.length > 0) {
-    try {
-      store = await fetchStoreItems(appIds);
-    } catch (error) {
-      notes.push(error instanceof Error ? error.message : "Store metadata fetch failed");
+    const fetched = await fetchStoreItems(appIds);
+    store = fetched.store;
+    if (fetched.failedBatches > 0) {
+      notes.push(
+        fetched.store.size === 0
+          ? "Store metadata fetch failed. Existing Steam names, release dates, and covers were kept."
+          : "Some store metadata batches failed. Existing Steam names, release dates, and covers were kept for those rows.",
+      );
     }
   }
 
@@ -345,20 +498,21 @@ export async function syncSteam(): Promise<{
     const previous = db.select({ appId: schema.steamLibrary.appId }).from(schema.steamLibrary).all().length;
     for (const game of owned) {
       const meta = store.get(game.appId);
-      const imageUrl = meta?.imageUrl ?? steamHeaderUrl(game.appId);
       const existing = db.select().from(schema.steamLibrary).where(eq(schema.steamLibrary.appId, game.appId)).get();
-      const coverImageId =
-        existing?.headerImageUrl === imageUrl && existing.coverImageId
-          ? existing.coverImageId
-          : ((await cachedCover(imageUrl)) ?? existing?.coverImageId ?? null);
+      const imageUrl = meta?.imageUrl ?? existing?.headerImageUrl ?? steamHeaderUrl(game.appId);
+      const coverImageId = meta?.imageUrl
+        ? existing?.headerImageUrl === imageUrl
+          ? (existing.coverImageId ?? null)
+          : null
+        : (existing?.coverImageId ?? null);
       const values = {
-        name: meta?.name ?? game.name,
+        name: meta?.name ?? existing?.name ?? game.name,
         playtimeMinutes: game.playtimeMinutes,
         playtime2WeeksMinutes: game.playtime2WeeksMinutes,
         lastPlayedAt: game.lastPlayedAt,
         coverImageId,
         headerImageUrl: imageUrl,
-        storeUrl: meta?.storeUrl ?? steamStoreUrl(game.appId),
+        storeUrl: meta?.storeUrl ?? existing?.storeUrl ?? steamStoreUrl(game.appId),
         rawJson: JSON.stringify({ game, store: meta ?? null }),
         syncedAt,
       };
@@ -376,25 +530,34 @@ export async function syncSteam(): Promise<{
       }
       upserted += 1;
     }
-    if (canPruneSteamRows(previous, owned.length)) {
-      pruneMissing(
-        "library",
-        owned.map((game) => game.appId),
-      );
-    }
+    applySteamPrune(
+      "library",
+      previous,
+      owned.map((game) => game.appId),
+      notes,
+    );
   }
 
   if (wishlist) {
     const previous = db.select({ appId: schema.steamWishlist.appId }).from(schema.steamWishlist).all().length;
     for (const item of wishlist) {
       const meta = store.get(item.appId);
-      const imageUrl = meta?.imageUrl ?? steamHeaderUrl(item.appId);
       const existing = db.select().from(schema.steamWishlist).where(eq(schema.steamWishlist.appId, item.appId)).get();
-      const coverImageId =
-        existing?.headerImageUrl === imageUrl && existing.coverImageId
-          ? existing.coverImageId
-          : ((await cachedCover(imageUrl)) ?? existing?.coverImageId ?? null);
-      const release = meta?.release ?? parseSteamRelease(null);
+      const imageUrl = meta?.imageUrl ?? existing?.headerImageUrl ?? steamHeaderUrl(item.appId);
+      const coverImageId = meta?.imageUrl
+        ? existing?.headerImageUrl === imageUrl
+          ? (existing.coverImageId ?? null)
+          : null
+        : (existing?.coverImageId ?? null);
+      const release = meta?.release ??
+        (existing
+          ? {
+              comingSoon: existing.comingSoon,
+              releaseAt: existing.releaseAt,
+              releaseLabel: existing.releaseLabel ?? "Release date unknown",
+              releaseSort: existing.releaseSort,
+            }
+          : parseSteamRelease(null));
       const values = {
         name: meta?.name ?? existing?.name ?? `App ${item.appId}`,
         priority: item.priority,
@@ -405,7 +568,7 @@ export async function syncSteam(): Promise<{
         releaseSort: release.releaseSort,
         coverImageId,
         headerImageUrl: imageUrl,
-        storeUrl: meta?.storeUrl ?? steamStoreUrl(item.appId),
+        storeUrl: meta?.storeUrl ?? existing?.storeUrl ?? steamStoreUrl(item.appId),
         rawJson: JSON.stringify({ item, store: meta ?? null }),
         syncedAt,
       };
@@ -421,15 +584,24 @@ export async function syncSteam(): Promise<{
       }
       upserted += 1;
     }
-    if (canPruneSteamRows(previous, wishlist.length)) {
-      pruneMissing(
-        "wishlist",
-        wishlist.map((item) => item.appId),
-      );
-    }
+    applySteamPrune(
+      "wishlist",
+      previous,
+      wishlist.map((item) => item.appId),
+      notes,
+    );
   }
 
   const linked = owned ? linkSteamLibraryToGames() : 0;
+  let covers = { filled: 0, deferred: 0, failed: 0 };
+  try {
+    covers = await fillSteamCovers();
+  } catch {
+    notes.push("Steam cover cache failed. The rest of the sync was kept.");
+  }
+  if (covers.deferred > 0) {
+    notes.push(`${covers.deferred} unplayed covers will fill in on a later sync.`);
+  }
   const processed = (owned?.length ?? 0) + (wishlist?.length ?? 0);
   const message = [
     owned ? `${owned.length} owned` : "owned skipped",

@@ -39,6 +39,7 @@ export type ItemFactInput = {
   addedAt: string | null;
   rating: number | null;
   playtimeMinutes: number | null;
+  steamPlaytimes?: number[];
   details: MediaDetails | null;
   sources: Array<{
     source: string;
@@ -120,6 +121,9 @@ export function buildItemFacts(input: ItemFactInput): ItemFacts {
 
   addFact(personal, "My rating", input.rating ?? details?.userRating);
   addFact(personal, "Playtime", formatMinutes(input.playtimeMinutes));
+  for (const minutes of input.steamPlaytimes ?? []) {
+    addFact(personal, "Steam playtime", formatMinutes(minutes) ?? "Unplayed");
+  }
   addFact(personal, "Plays", positive(details?.plays ?? details?.playCount));
   addFact(personal, "Last watched", formatDay(details?.lastWatchedAt));
   addFact(personal, "Last played", formatDay(details?.lastPlayedAt));

@@ -21,9 +21,17 @@ type SyncResult = {
 };
 
 let syncChain: Promise<unknown> = Promise.resolve();
+let syncDepth = 0;
+
+export function isSyncRunning(): boolean {
+  return syncDepth > 0;
+}
 
 export function withSyncLock<T>(work: () => Promise<T>): Promise<T> {
-  const run = syncChain.then(work, work);
+  syncDepth += 1;
+  const run = syncChain.then(work, work).finally(() => {
+    syncDepth -= 1;
+  });
   syncChain = run.then(
     () => undefined,
     () => undefined,

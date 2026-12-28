@@ -6,6 +6,10 @@ import { dailySyncSources, runSync, withSyncLock, type SyncSource } from "./sync
 
 const STATE_ID = "daily";
 const START_DELAY_MS = 20_000;
+export const SCHEDULER_FAILURE_BACKOFF_MS = 15 * 60 * 1000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const MIN_INTERVAL_HOURS = 1;
+const MAX_INTERVAL_HOURS = 168;
 
 export type SchedulerStatus = {
   enabled: boolean;
@@ -29,10 +33,15 @@ export function scheduleEnabled(raw = process.env.ATLAS_SYNC_SCHEDULE): boolean 
   return !["0", "false", "off", "no", "disable", "disabled"].includes(value);
 }
 
+export function scheduleExplicitlyEnabled(raw = process.env.ATLAS_SYNC_SCHEDULE): boolean {
+  const value = raw?.trim().toLowerCase();
+  return ["1", "true", "on", "yes", "enable", "enabled"].includes(value ?? "");
+}
+
 export function scheduleIntervalHours(raw = process.env.ATLAS_SYNC_INTERVAL_HOURS): number {
   const hours = Number(raw ?? "24");
   if (!Number.isFinite(hours) || hours <= 0) return 24;
-  return hours;
+  return Math.min(MAX_INTERVAL_HOURS, Math.max(MIN_INTERVAL_HOURS, hours));
 }
 
 export function scheduleIntervalMs(raw = process.env.ATLAS_SYNC_INTERVAL_HOURS): number {
@@ -61,6 +70,39 @@ export function isBuildOrTestRuntime(
   const joined = argv.join(" ");
   if (/\bastro(?:\.js)?\b/.test(joined) && /\b(build|check)\b/.test(joined)) return true;
   return false;
+}
+
+export function isDevOrPreviewRuntime(
+  env: NodeJS.ProcessEnv = process.env,
+  argv: string[] = process.argv,
+): boolean {
+  const lifecycle = env.npm_lifecycle_event;
+  if (lifecycle === "dev" || lifecycle === "preview") return true;
+  const joined = argv.join(" ");
+  if (/\bastro(?:\.js)?\b/.test(joined) && /\b(dev|preview)\b/.test(joined)) return true;
+  return false;
+}
+
+export function shouldStartDailyScheduler(
+  env: NodeJS.ProcessEnv = process.env,
+  argv: string[] = process.argv,
+): boolean {
+  if (isBuildOrTestRuntime(env, argv)) return false;
+  if (!scheduleEnabled(env.ATLAS_SYNC_SCHEDULE ?? "")) return false;
+  if (isDevOrPreviewRuntime(env, argv) && !scheduleExplicitlyEnabled(env.ATLAS_SYNC_SCHEDULE ?? "")) return false;
+  return true;
+}
+
+export function nextSchedulerDelayMs(options: {
+  failed: boolean;
+  lastFinishedAt: string | null;
+  intervalMs: number;
+  now?: number;
+}): number {
+  if (options.failed || !options.lastFinishedAt) return SCHEDULER_FAILURE_BACKOFF_MS;
+  const now = options.now ?? Date.now();
+  const wait = computeNextRunAt(options.lastFinishedAt, options.intervalMs, now) - now;
+  return Math.min(MAX_TIMEOUT_MS, Math.max(wait, 0));
 }
 
 export function configuredDailySources(): SyncSource[] {
@@ -159,36 +201,41 @@ export async function runScheduledSync(): Promise<SchedulerStatus> {
 
 function armTimer(delayMs: number): void {
   if (timer) clearTimeout(timer);
+  const wait = Math.min(MAX_TIMEOUT_MS, Math.max(delayMs, 1));
   timer = setTimeout(() => {
     void tick();
-  }, Math.max(delayMs, 0));
+  }, wait);
   timer.unref?.();
 }
 
 async function tick(): Promise<void> {
-  if (!scheduleEnabled() || isBuildOrTestRuntime()) return;
-  const status = getSchedulerStatus();
-  const dueAt = computeNextRunAt(status.lastFinishedAt, scheduleIntervalMs());
-  const wait = dueAt - Date.now();
-  if (wait > 1000) {
-    writeState({ nextRunAt: new Date(dueAt).toISOString() });
-    armTimer(wait);
-    return;
-  }
   try {
+    if (!shouldStartDailyScheduler()) return;
+    const status = getSchedulerStatus();
+    const dueAt = computeNextRunAt(status.lastFinishedAt, scheduleIntervalMs());
+    const wait = dueAt - Date.now();
+    if (wait > 1000) {
+      writeState({ nextRunAt: new Date(dueAt).toISOString() });
+      armTimer(wait);
+      return;
+    }
     await runScheduledSync();
+    const next = getSchedulerStatus();
+    const nextWait = nextSchedulerDelayMs({
+      failed: !next.lastFinishedAt,
+      lastFinishedAt: next.lastFinishedAt,
+      intervalMs: scheduleIntervalMs(),
+    });
+    armTimer(nextWait);
   } catch (error) {
     console.error("Scheduled sync crashed", error instanceof Error ? error.message : "unknown error");
+    armTimer(SCHEDULER_FAILURE_BACKOFF_MS);
   }
-  const next = getSchedulerStatus();
-  const nextWait = computeNextRunAt(next.lastFinishedAt, scheduleIntervalMs()) - Date.now();
-  armTimer(nextWait);
 }
 
 export function startDailyScheduler(): void {
   if (started) return;
-  if (!scheduleEnabled()) return;
-  if (isBuildOrTestRuntime()) return;
+  if (!shouldStartDailyScheduler()) return;
   started = true;
   try {
     const status = getSchedulerStatus();
@@ -199,6 +246,7 @@ export function startDailyScheduler(): void {
   } catch (error) {
     started = false;
     console.error("Failed to start daily sync scheduler", error instanceof Error ? error.message : "unknown error");
+    armTimer(SCHEDULER_FAILURE_BACKOFF_MS);
   }
 }
 

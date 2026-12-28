@@ -24,6 +24,7 @@ describe("database schema and migrations", () => {
       "steam_library",
       "steam_wishlist",
       "scheduler_state",
+      "steam_prune_guard",
     ]) {
       expect(names).toContain(table);
     }

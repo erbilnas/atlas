@@ -1,6 +1,6 @@
 ---
 import "../styles/global.css";
-import { secondaryViews } from "../lib/views";
+import { views } from "../lib/views";
 
 interface Props {
   title: string;
@@ -63,7 +63,7 @@ const links = [
               ))
             }
             {
-              secondaryViews.map((view) => (
+              views.map((view) => (
                 <a href={view.href} aria-current={current === view.href ? "page" : undefined}>
                   {view.label}
                 </a>
@@ -73,17 +73,13 @@ const links = [
           </nav>
         </details>
       </div>
-      {
-        secondaryViews.length > 0 ? (
-          <nav class="shell nav-secondary" aria-label="More views">
-            {secondaryViews.map((view) => (
-              <a href={view.href} aria-current={current === view.href ? "page" : undefined}>
-                {view.label}
-              </a>
-            ))}
-          </nav>
-        ) : null
-      }
+      <nav class="shell view-links" aria-label="Views">
+        {views.map((view) => (
+          <a href={view.href} aria-current={current === view.href ? "page" : undefined}>
+            {view.label}
+          </a>
+        ))}
+      </nav>
     </header>
     <main class="shell">
       <slot />

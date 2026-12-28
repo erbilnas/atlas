@@ -99,6 +99,7 @@ describe("buildItemFacts", () => {
         primarySource: "hltb",
         rating: 90,
         playtimeMinutes: 185,
+        steamPlaytimes: [120],
         hasAchievementsTable: true,
         sources: [
           {
@@ -136,11 +137,13 @@ describe("buildItemFacts", () => {
     expect(labels(facts.personal)).toEqual([
       "My rating",
       "Playtime",
+      "Steam playtime",
       "Plays",
       "Last played",
       "Started",
       "Date added",
     ]);
+    expect(facts.personal).toContainEqual({ label: "Steam playtime", value: "2 h" });
     expect(labels(facts.details)).toEqual([
       "Year",
       "Platform",

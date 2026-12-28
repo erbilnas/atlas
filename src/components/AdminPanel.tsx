@@ -63,8 +63,12 @@ export default function AdminPanel({
         body: JSON.stringify({ source }),
       });
       const json = await readJson(response);
+      if (!response.ok) {
+        setMessage(typeof json.error === "string" ? json.error : JSON.stringify(json));
+        return;
+      }
       setMessage(JSON.stringify(json));
-      if (response.ok) window.location.reload();
+      window.location.reload();
     } catch (error) {
       setMessage(JSON.stringify({ error: error instanceof Error ? error.message : "Request failed" }));
     } finally {

@@ -189,3 +189,9 @@ export const schedulerState = sqliteTable("scheduler_state", {
   lastMessage: text("last_message"),
   nextRunAt: text("next_run_at"),
 });
+
+export const steamPruneGuard = sqliteTable("steam_prune_guard", {
+  scope: text("scope").primaryKey(),
+  pendingCount: integer("pending_count"),
+  pendingFingerprint: text("pending_fingerprint"),
+});

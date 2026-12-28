@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  SCHEDULER_FAILURE_BACKOFF_MS,
   computeNextRunAt,
   isBuildOrTestRuntime,
+  nextSchedulerDelayMs,
   scheduleEnabled,
   scheduleIntervalHours,
+  shouldStartDailyScheduler,
 } from "../src/lib/scheduler";
-import { dailySyncSources } from "../src/lib/sync";
+import { dailySyncSources, isSyncRunning, withSyncLock } from "../src/lib/sync";
 
 describe("daily sync scheduler", () => {
   it("defaults to a 24 hour interval and can be turned off", () => {
@@ -16,6 +19,9 @@ describe("daily sync scheduler", () => {
     expect(scheduleIntervalHours("")).toBe(24);
     expect(scheduleIntervalHours("12")).toBe(12);
     expect(scheduleIntervalHours("nope")).toBe(24);
+    expect(scheduleIntervalHours("0.5")).toBe(1);
+    expect(scheduleIntervalHours("200")).toBe(168);
+    expect(scheduleIntervalHours("9999")).toBe(168);
   });
 
   it("bases the next run on the last recorded finish time", () => {
@@ -30,6 +36,62 @@ describe("daily sync scheduler", () => {
     expect(isBuildOrTestRuntime({ npm_lifecycle_event: "build" }, ["node"])).toBe(true);
     expect(isBuildOrTestRuntime({}, ["node", "/app/node_modules/astro/astro.js", "build"])).toBe(true);
     expect(isBuildOrTestRuntime({ NODE_ENV: "production" }, ["node", "./dist/server/entry.mjs"])).toBe(false);
+  });
+
+  it("starts in production by default and skips astro dev unless explicitly enabled", () => {
+    expect(shouldStartDailyScheduler({ NODE_ENV: "production" }, ["node", "./dist/server/entry.mjs"])).toBe(true);
+    expect(shouldStartDailyScheduler({ npm_lifecycle_event: "dev" }, ["node", "astro", "dev"])).toBe(false);
+    expect(shouldStartDailyScheduler({ npm_lifecycle_event: "preview" }, ["node", "astro", "preview"])).toBe(false);
+    expect(
+      shouldStartDailyScheduler(
+        { npm_lifecycle_event: "dev", ATLAS_SYNC_SCHEDULE: "on" },
+        ["node", "astro", "dev"],
+      ),
+    ).toBe(true);
+    expect(
+      shouldStartDailyScheduler(
+        { NODE_ENV: "production", ATLAS_SYNC_SCHEDULE: "off" },
+        ["node", "./dist/server/entry.mjs"],
+      ),
+    ).toBe(false);
+  });
+
+  it("backs off for at least 15 minutes when a tick fails or finish time is missing", () => {
+    expect(
+      nextSchedulerDelayMs({
+        failed: true,
+        lastFinishedAt: null,
+        intervalMs: 24 * 60 * 60 * 1000,
+      }),
+    ).toBe(SCHEDULER_FAILURE_BACKOFF_MS);
+    expect(
+      nextSchedulerDelayMs({
+        failed: false,
+        lastFinishedAt: null,
+        intervalMs: 24 * 60 * 60 * 1000,
+      }),
+    ).toBe(SCHEDULER_FAILURE_BACKOFF_MS);
+    expect(SCHEDULER_FAILURE_BACKOFF_MS).toBeGreaterThanOrEqual(15 * 60 * 1000);
+  });
+
+  it("reports when a sync lock is already held", async () => {
+    let release: () => void = () => undefined;
+    let started: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = withSyncLock(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+          started();
+        }),
+    );
+    await ready;
+    expect(isSyncRunning()).toBe(true);
+    release();
+    await held;
+    expect(isSyncRunning()).toBe(false);
   });
 
   it("selects daily sources without Goodreads, Exophase, or tiyatrolar", () => {

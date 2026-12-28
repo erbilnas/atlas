@@ -75,15 +75,38 @@ export function steamLibraryForItem(mediaItemId: number): SteamLibraryCard[] {
     }));
 }
 
+export function compareWishlistCards(left: SteamWishlistCard, right: SteamWishlistCard): number {
+  const rank = (row: SteamWishlistCard) => {
+    if (row.releaseSort == null) return 2;
+    return row.upcoming ? 0 : 1;
+  };
+  if (rank(left) !== rank(right)) return rank(left) - rank(right);
+  if (left.releaseSort == null || right.releaseSort == null) return left.name.localeCompare(right.name);
+  if (left.upcoming) return left.releaseSort - right.releaseSort || left.name.localeCompare(right.name);
+  return right.releaseSort - left.releaseSort || left.name.localeCompare(right.name);
+}
+
 export function getSteamPage(libraryPageRaw = 1, wishlistPageRaw = 1): SteamPageData {
   const db = getDb();
-  const libraryRows = db.select().from(schema.steamLibrary).all();
+  const hidden = new Set(
+    db
+      .select()
+      .from(schema.userExtensions)
+      .all()
+      .filter((row) => row.isHidden)
+      .map((row) => row.mediaItemId),
+  );
+  const libraryRows = db
+    .select()
+    .from(schema.steamLibrary)
+    .all()
+    .filter((row) => row.mediaItemId == null || !hidden.has(row.mediaItemId));
   const wishlistRows = db.select().from(schema.steamWishlist).all();
-  const linkedIds = [...new Set(libraryRows.map((row) => row.mediaItemId).filter((id): id is number => id != null))];
+  const linkedIds = new Set(libraryRows.map((row) => row.mediaItemId).filter((id): id is number => id != null));
   const slugs = new Map<number, string>();
-  if (linkedIds.length > 0) {
+  if (linkedIds.size > 0) {
     for (const item of db.select({ id: schema.mediaItems.id, slug: schema.mediaItems.slug }).from(schema.mediaItems).all()) {
-      if (linkedIds.includes(item.id)) slugs.set(item.id, item.slug);
+      if (linkedIds.has(item.id)) slugs.set(item.id, item.slug);
     }
   }
 
@@ -114,13 +137,7 @@ export function getSteamPage(libraryPageRaw = 1, wishlistPageRaw = 1): SteamPage
       storeUrl: row.storeUrl,
       upcoming: isUpcoming(row.comingSoon, row.releaseSort, nowSeconds),
     }))
-    .sort((left, right) => {
-      if (left.upcoming !== right.upcoming) return left.upcoming ? -1 : 1;
-      if (left.releaseSort == null && right.releaseSort == null) return left.name.localeCompare(right.name);
-      if (left.releaseSort == null) return 1;
-      if (right.releaseSort == null) return -1;
-      return left.releaseSort - right.releaseSort || left.name.localeCompare(right.name);
-    });
+    .sort(compareWishlistCards);
 
   const libraryPages = pageCount(library.length, STEAM_PAGE_SIZE);
   const wishlistPages = pageCount(wishlist.length, STEAM_PAGE_SIZE);
