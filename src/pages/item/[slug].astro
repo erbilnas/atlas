@@ -138,21 +138,33 @@ const hasDetails = facts.details.length > 0 || facts.playstyles.length > 0;
             <div class="section-head">
               <h2>Details</h2>
             </div>
-            <dl class="fact-grid">
-              {facts.details.map((fact) => (
-                <div class="fact-cell">
-                  <dt class="fact-label">{fact.label}</dt>
-                  <dd class="mono fact-value">{fact.value}</dd>
-                </div>
-              ))}
-              {facts.playstyles.length > 0 ? <div class="fact-subhead" role="presentation">Your times</div> : null}
-              {facts.playstyles.map((fact) => (
-                <div class="fact-cell">
-                  <dt class="fact-label">{fact.label}</dt>
-                  <dd class="mono fact-value">{fact.value}</dd>
-                </div>
-              ))}
-            </dl>
+            {
+              facts.details.length > 0 ? (
+                <dl class="fact-grid">
+                  {facts.details.map((fact) => (
+                    <div class="fact-cell">
+                      <dt class="fact-label">{fact.label}</dt>
+                      <dd class="mono fact-value">{fact.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null
+            }
+            {
+              facts.playstyles.length > 0 ? (
+                <>
+                  <p class="fact-subhead">Your times</p>
+                  <dl class="fact-grid">
+                    {facts.playstyles.map((fact) => (
+                      <div class="fact-cell">
+                        <dt class="fact-label">{fact.label}</dt>
+                        <dd class="mono fact-value">{fact.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </>
+              ) : null
+            }
           </section>
         ) : null
       }
