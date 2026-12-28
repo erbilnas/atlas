@@ -57,14 +57,16 @@ describe("Trakt sync details", () => {
     });
     const merged = mergeTraktSyncDetails(stored, bulk);
     expect(merged?.seasons[0]?.episodes[0]?.title).toBe("Good News About Hell");
+    expect(merged?.seasons[0]?.episodes[0]?.watched).toBe(true);
     expect(merged?.seasonsFetchedAt).toBe("2026-12-20T00:00:00.000Z");
   });
 
-  it("refreshes hydrated seasons when last watched changes", () => {
+  it("updates watched flags from bulk even when last watched stays on the same day", () => {
     const stored = compactDetails({
       ...emptyDetails(),
       lastWatchedAt: "2026-12-18",
       airedEpisodes: 19,
+      bulkAiredEpisodes: 19,
       seasonsFetchedAt: "2026-12-20T00:00:00.000Z",
       seasons: [
         {
@@ -80,14 +82,51 @@ describe("Trakt sync details", () => {
     });
     const bulk = compactDetails({
       ...emptyDetails(),
-      lastWatchedAt: "2026-12-21",
+      lastWatchedAt: "2026-12-18",
       airedEpisodes: 19,
+      bulkAiredEpisodes: 19,
       seasons: [{ number: 1, watched: 2, aired: null, episodes: [{ number: 1, watched: true, title: null }, { number: 2, watched: true, title: null }] }],
     });
     const merged = mergeTraktSyncDetails(stored, bulk);
     expect(merged?.seasons[0]?.episodes[1]?.watched).toBe(true);
     expect(merged?.seasons[0]?.episodes[1]?.title).toBe("Next");
-    expect(merged?.seasonsFetchedAt ?? null).toBeNull();
+    expect(merged?.watchedEpisodes).toBe(2);
+    expect(merged?.seasonsFetchedAt).toBe("2026-12-20T00:00:00.000Z");
+  });
+
+  it("marks a hydrated watchlist show watched from the next bulk payload", () => {
+    const stored = compactDetails({
+      ...emptyDetails(),
+      airedEpisodes: 2,
+      watchedEpisodes: 0,
+      remainingEpisodes: 2,
+      seasonsFetchedAt: "2026-12-20T00:00:00.000Z",
+      seasons: [
+        {
+          number: 1,
+          watched: 0,
+          aired: 2,
+          episodes: [
+            { number: 1, watched: false, title: "Pilot" },
+            { number: 2, watched: false, title: "Next" },
+          ],
+        },
+      ],
+    });
+    const bulk = compactDetails({
+      ...emptyDetails(),
+      lastWatchedAt: "2026-12-21",
+      airedEpisodes: 2,
+      bulkAiredEpisodes: 2,
+      watchedEpisodes: 1,
+      seasons: [{ number: 1, watched: 1, aired: null, episodes: [{ number: 1, watched: true, title: null }] }],
+    });
+    const merged = mergeTraktSyncDetails(stored, bulk);
+    expect(merged?.seasons[0]?.episodes[0]?.watched).toBe(true);
+    expect(merged?.seasons[0]?.episodes[0]?.title).toBe("Pilot");
+    expect(merged?.watchedEpisodes).toBe(1);
+    expect(merged?.remainingEpisodes).toBe(1);
+    expect(merged?.seasonsFetchedAt).toBe("2026-12-20T00:00:00.000Z");
   });
 
   it("does not treat watched episodeCount as aired episodes", () => {
@@ -146,6 +185,7 @@ describe("Trakt sync details", () => {
     expect(merged?.seasons[0]?.episodes.map((episode) => episode.number)).toEqual([1, 2]);
     expect(merged?.seasons[0]?.episodes[1]?.watched).toBe(true);
     expect(merged?.seasons[0]?.episodes[0]?.title).toBe("Pilot");
+    expect(merged?.seasonsFetchedAt ?? null).toBeNull();
   });
 
   it("does not mark a show changed when catalog aired counts disagree with bulk", () => {

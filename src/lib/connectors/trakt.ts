@@ -10,8 +10,9 @@ import { plainText } from "../text";
 import { backfillTraktDetails } from "../trakt-hydrate";
 import {
   buildShowProgress,
-  carrySeasonTitles,
+  catalogMissingBulkEpisodes,
   hasWatchedEpisodeData,
+  overlayBulkWatchedFlags,
   tvShowWatchStatus,
   type TraktWatchedSeason,
 } from "../tv-progress";
@@ -336,10 +337,7 @@ function storedDetails(externalId: string): MediaDetails | null {
   return parseDetailsJson(item?.detailsJson);
 }
 
-function showChanged(stored: MediaDetails, bulk: MediaDetails | null): boolean {
-  if (!bulk) return false;
-  if (bulk.lastWatchedAt && stored.lastWatchedAt && bulk.lastWatchedAt !== stored.lastWatchedAt) return true;
-  if (bulk.lastUpdatedAt && stored.lastUpdatedAt && bulk.lastUpdatedAt !== stored.lastUpdatedAt) return true;
+function catalogNeedsRefresh(stored: MediaDetails, bulk: MediaDetails): boolean {
   if (
     bulk.airedEpisodes != null &&
     stored.bulkAiredEpisodes != null &&
@@ -347,48 +345,34 @@ function showChanged(stored: MediaDetails, bulk: MediaDetails | null): boolean {
   ) {
     return true;
   }
-  return false;
+  return catalogMissingBulkEpisodes(stored.seasons, bulk.seasons);
+}
+
+function regularWatchedCount(seasons: MediaDetails["seasons"]): number {
+  return seasons.filter((season) => season.number !== 0).reduce((sum, season) => sum + season.watched, 0);
 }
 
 export function mergeTraktSyncDetails(stored: MediaDetails | null, bulk: MediaDetails | null): MediaDetails | null {
   if (!stored) return bulk;
   if (!bulk) return stored;
-  const changed = showChanged(stored, bulk);
   const merged = mergeDetails(stored, bulk);
   if (!merged) return bulk;
-  if (!changed && stored.seasonsFetchedAt && stored.seasons.length > 0) {
-    return compactDetails({
-      ...merged,
-      seasons: stored.seasons,
-      airedEpisodes: stored.airedEpisodes ?? merged.airedEpisodes,
-      watchedEpisodes: stored.watchedEpisodes ?? merged.watchedEpisodes,
-      remainingEpisodes: stored.remainingEpisodes ?? merged.remainingEpisodes,
-      seasonsFetchedAt: stored.seasonsFetchedAt,
-      peopleFetchedAt: stored.peopleFetchedAt ?? merged.peopleFetchedAt,
-      peopleMissing: stored.peopleMissing,
-      seasonsMissing: stored.seasonsMissing,
-      bulkAiredEpisodes: bulk.airedEpisodes ?? stored.bulkAiredEpisodes,
-      cast: stored.cast.length > 0 ? stored.cast : merged.cast,
-      crew: stored.crew.length > 0 ? stored.crew : merged.crew,
-    });
-  }
-  if (changed) {
-    const seasons = carrySeasonTitles(bulk.seasons, stored.seasons);
-    const watchedEpisodes = seasons
-      .filter((season) => season.number !== 0)
-      .reduce((sum, season) => sum + season.watched, 0);
+  if (stored.seasonsFetchedAt && stored.seasons.length > 0) {
+    const seasons = overlayBulkWatchedFlags(stored.seasons, bulk.seasons);
+    const watchedEpisodes = regularWatchedCount(seasons);
+    const airedEpisodes = stored.airedEpisodes ?? merged.airedEpisodes;
+    const refresh = catalogNeedsRefresh(stored, bulk);
     return compactDetails({
       ...merged,
       seasons,
+      airedEpisodes,
       watchedEpisodes,
-      remainingEpisodes:
-        bulk.airedEpisodes != null ? Math.max(bulk.airedEpisodes - watchedEpisodes, 0) : merged.remainingEpisodes,
-      airedEpisodes: bulk.airedEpisodes ?? merged.airedEpisodes,
-      bulkAiredEpisodes: bulk.airedEpisodes ?? stored.bulkAiredEpisodes,
-      seasonsFetchedAt: null,
-      seasonsMissing: false,
+      remainingEpisodes: airedEpisodes != null ? Math.max(airedEpisodes - watchedEpisodes, 0) : merged.remainingEpisodes,
+      seasonsFetchedAt: refresh ? null : stored.seasonsFetchedAt,
+      seasonsMissing: refresh ? false : stored.seasonsMissing,
       peopleFetchedAt: stored.peopleFetchedAt ?? merged.peopleFetchedAt,
       peopleMissing: stored.peopleMissing,
+      bulkAiredEpisodes: bulk.airedEpisodes ?? stored.bulkAiredEpisodes,
       cast: stored.cast.length > 0 ? stored.cast : merged.cast,
       crew: stored.crew.length > 0 ? stored.crew : merged.crew,
     });
