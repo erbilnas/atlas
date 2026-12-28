@@ -26,6 +26,8 @@ Local notes, tags, extra playtime, custom dates, and favorites live in `user_ext
 
 ## Setup
 
+Atlas requires Node 26 (`>=26`).
+
 ```bash
 cp .env.example .env
 npm install

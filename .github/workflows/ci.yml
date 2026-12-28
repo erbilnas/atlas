@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
       - run: npm ci
       - run: npm run typecheck
@@ -26,4 +26,4 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: docker build -t atlas:ci .
-      - run: docker run --rm atlas:ci node -e "import('cheerio').then(c => c.load('<a class=x>ok</a>')('a.x').text())"
+      - run: docker run --rm atlas:ci node --input-type=module -e "import Database from 'better-sqlite3'; import sharp from 'sharp'; import { Impit } from 'impit'; import * as cheerio from 'cheerio'; const db = new Database(':memory:'); const row = db.prepare('select 1 as n').get(); if (row?.n !== 1) throw new Error('better-sqlite3 select 1 failed'); if (typeof sharp !== 'function') throw new Error('sharp import failed'); if (typeof Impit !== 'function') throw new Error('impit import failed'); const text = cheerio.load('<a class=x>ok</a>')('a.x').text(); if (text !== 'ok') throw new Error('cheerio selector failed');"
