@@ -138,21 +138,21 @@ const hasDetails = facts.details.length > 0 || facts.playstyles.length > 0;
             <div class="section-head">
               <h2>Details</h2>
             </div>
-            <div class="fact-grid">
+            <dl class="fact-grid">
               {facts.details.map((fact) => (
                 <div class="fact-cell">
-                  <p class="fact-label">{fact.label}</p>
-                  <p class="mono fact-value">{fact.value}</p>
+                  <dt class="fact-label">{fact.label}</dt>
+                  <dd class="mono fact-value">{fact.value}</dd>
                 </div>
               ))}
-              {facts.playstyles.length > 0 ? <p class="fact-subhead">Your times</p> : null}
+              {facts.playstyles.length > 0 ? <div class="fact-subhead" role="presentation">Your times</div> : null}
               {facts.playstyles.map((fact) => (
                 <div class="fact-cell">
-                  <p class="fact-label">{fact.label}</p>
-                  <p class="mono fact-value">{fact.value}</p>
+                  <dt class="fact-label">{fact.label}</dt>
+                  <dd class="mono fact-value">{fact.value}</dd>
                 </div>
               ))}
-            </div>
+            </dl>
           </section>
         ) : null
       }
