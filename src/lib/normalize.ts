@@ -1,5 +1,6 @@
 export function normalizeTitle(title: string): string {
   return title
+    .replace(/[™®©℠]/g, "")
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
