@@ -1,4 +1,5 @@
 import type { MediaStatus, MediaType } from "../db/schema";
+import { parseDate } from "./normalize";
 
 export function typeLabel(mediaType: MediaType): string {
   switch (mediaType) {
@@ -75,6 +76,10 @@ export function formatStamp(value: string | null | undefined): string | null {
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);
+}
+
+export function formatDay(value: string | null | undefined): string | null {
+  return parseDate(value);
 }
 
 export function sourceLabel(source: string): string {

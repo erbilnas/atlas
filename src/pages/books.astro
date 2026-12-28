@@ -5,6 +5,15 @@ import LibraryBrowser from "../components/LibraryBrowser";
 import { latestSyncAt, listLibrary } from "../lib/queries";
 
 const items = listLibrary(["book"]);
+const tabs = [
+  { id: "all", label: "All" },
+  { id: "completed", label: "Read", status: "completed" },
+  { id: "reading", label: "Reading", status: "reading" },
+  { id: "backlog", label: "To Read", status: "backlog" },
+  { id: "retired", label: "DNF", status: "retired" },
+];
+const requested = Astro.url.searchParams.get("status");
+const initialTab = tabs.find((tab) => tab.id === requested || tab.status === requested)?.id;
 ---
 
 <Base title="Books" current="/books">
@@ -14,12 +23,7 @@ const items = listLibrary(["book"]);
     items={items}
     ratingFilter
     empty="No books yet. Import a Goodreads CSV from Admin."
-    tabs={[
-      { id: "all", label: "All" },
-      { id: "completed", label: "Read", status: "completed" },
-      { id: "reading", label: "Reading", status: "reading" },
-      { id: "backlog", label: "To Read", status: "backlog" },
-      { id: "retired", label: "DNF", status: "retired" },
-    ]}
+    tabs={tabs}
+    initialTab={initialTab}
   />
 </Base>

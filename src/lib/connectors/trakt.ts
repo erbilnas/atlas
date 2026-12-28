@@ -275,6 +275,7 @@ export function mergeRatings(items: ParsedTraktItem[], ratings: RatedItem[]): Pa
     if (existing) {
       existing.rating = rating;
       existing.ratingRaw = row.rating ? String(row.rating) : null;
+      existing.details = mergeDetails(existing.details, mediaDetails(media));
     } else if (media.title) {
       byId.set(key, {
         mediaType: type,
@@ -304,7 +305,11 @@ export function mergeWatchlist(items: ParsedTraktItem[], watchlist: WatchlistIte
     const type = row.movie ? "movie" : "show";
     if (!media?.ids?.trakt || !media.title) continue;
     const key = `${type}:${media.ids.trakt}`;
-    if (byId.has(key)) continue;
+    const existing = byId.get(key);
+    if (existing) {
+      existing.details = mergeDetails(existing.details, mediaDetails(media));
+      continue;
+    }
     byId.set(key, {
       mediaType: type,
       externalId: key,
@@ -372,6 +377,9 @@ export function mergeTraktSyncDetails(stored: MediaDetails | null, bulk: MediaDe
       seasonsMissing: refresh ? false : stored.seasonsMissing,
       peopleFetchedAt: stored.peopleFetchedAt ?? merged.peopleFetchedAt,
       peopleMissing: stored.peopleMissing,
+      overviewFetchedAt: stored.overviewFetchedAt ?? merged.overviewFetchedAt,
+      overviewMissing: merged.overview ? false : stored.overviewMissing || merged.overviewMissing,
+      overview: merged.overview ?? stored.overview,
       bulkAiredEpisodes: bulk.airedEpisodes ?? stored.bulkAiredEpisodes,
       cast: stored.cast.length > 0 ? stored.cast : merged.cast,
       crew: stored.crew.length > 0 ? stored.crew : merged.crew,
@@ -381,6 +389,9 @@ export function mergeTraktSyncDetails(stored: MediaDetails | null, bulk: MediaDe
     ...merged,
     peopleMissing: stored.peopleMissing || merged.peopleMissing,
     seasonsMissing: stored.seasonsMissing || merged.seasonsMissing,
+    overviewFetchedAt: stored.overviewFetchedAt ?? merged.overviewFetchedAt,
+    overviewMissing: merged.overview ? false : stored.overviewMissing || merged.overviewMissing,
+    overview: merged.overview ?? stored.overview,
     bulkAiredEpisodes: bulk.airedEpisodes ?? stored.bulkAiredEpisodes,
   });
 }

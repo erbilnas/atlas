@@ -17,6 +17,7 @@ type Props = {
   ratingFilter?: boolean;
   typeFilter?: boolean;
   empty: string;
+  initialTab?: string;
 };
 
 function coverSrc(id: number | null): string {
@@ -66,8 +67,11 @@ export default function LibraryBrowser({
   ratingFilter = false,
   typeFilter = false,
   empty,
+  initialTab,
 }: Props) {
-  const [tab, setTab] = useState(tabs[0]?.id ?? "all");
+  const [tab, setTab] = useState(
+    initialTab && tabs.some((entry) => entry.id === initialTab) ? initialTab : (tabs[0]?.id ?? "all"),
+  );
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState("all");
   const [minRating, setMinRating] = useState("0");

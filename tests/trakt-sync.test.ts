@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mergeRatings, mergeTraktSyncDetails, mergeWatchlist, parseWatchedMovies } from "../src/lib/connectors/trakt";
+import {
+  mergeRatings,
+  mergeTraktSyncDetails,
+  mergeWatchlist,
+  parseWatchedMovies,
+  parseWatchedShows,
+} from "../src/lib/connectors/trakt";
 import { compactDetails, detailsFromSourceRaw, emptyDetails, mergeDetails } from "../src/lib/details";
 
 describe("Trakt sync details", () => {
@@ -231,5 +237,54 @@ describe("Trakt sync details", () => {
       { last_watched_at: "2024-05-01T00:00:00.000Z", movie: { title: "Heat", year: 1995, ids: { trakt: 1 } } },
     ]);
     expect(items[0]?.details?.lastWatchedAt).toBe("2024-05-01");
+  });
+
+  it("fills a blank watched-show overview from the ratings payload", () => {
+    const watched = parseWatchedShows([
+      {
+        last_watched_at: "2026-04-30T00:00:00.000Z",
+        show: {
+          title: "Black Mirror",
+          year: 2011,
+          ids: { trakt: 42, slug: "black-mirror" },
+          overview: "",
+          aired_episodes: 33,
+        },
+        seasons: [{ number: 1, episodes: [{ number: 1 }] }],
+      },
+    ]);
+    expect(watched[0]?.details?.overview ?? null).toBeNull();
+
+    const merged = mergeRatings(watched, [
+      {
+        rating: 10,
+        rated_at: "2026-04-30T00:00:00.000Z",
+        show: {
+          title: "Black Mirror",
+          year: 2011,
+          ids: { trakt: 42, slug: "black-mirror" },
+          overview: "An anthology series exploring a twisted, high-tech near-future.",
+        },
+      },
+    ]);
+    expect(merged[0]?.details?.overview).toBe("An anthology series exploring a twisted, high-tech near-future.");
+    expect(merged[0]?.rating).toBe(100);
+  });
+
+  it("does not wipe a stored overview when the next bulk payload has an empty overview", () => {
+    const stored = compactDetails({
+      ...emptyDetails(),
+      overview: "Stored anthology overview.",
+      overviewFetchedAt: "2026-12-20T00:00:00.000Z",
+      lastWatchedAt: "2026-04-30",
+    });
+    const bulk = compactDetails({
+      ...emptyDetails(),
+      lastWatchedAt: "2026-04-30",
+      airedEpisodes: 33,
+    });
+    const merged = mergeTraktSyncDetails(stored, bulk);
+    expect(merged?.overview).toBe("Stored anthology overview.");
+    expect(merged?.overviewFetchedAt).toBe("2026-12-20T00:00:00.000Z");
   });
 });

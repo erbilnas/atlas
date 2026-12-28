@@ -353,4 +353,82 @@ describe("Trakt lazy hydration", () => {
     await Promise.resolve();
     await Promise.resolve();
   });
+
+  it("fills a missing TV overview from the show summary even after people and seasons were cached", async () => {
+    process.env.TRAKT_CLIENT_ID = "test-client";
+    const item = insertTraktItem({
+      slug: "show-black-mirror-overview",
+      mediaType: "show",
+      title: "Black Mirror",
+      status: "watching",
+      externalId: "show:49",
+      detailsJson: serializeDetails(
+        compactDetails({
+          ...emptyDetails(),
+          peopleFetchedAt: "2026-12-20T00:00:00.000Z",
+          seasonsFetchedAt: "2026-12-20T00:00:00.000Z",
+          lastWatchedAt: "2026-04-30",
+        }),
+      ),
+      rawJson: JSON.stringify({
+        item: {
+          last_watched_at: "2026-04-30T00:00:00.000Z",
+          show: { title: "Black Mirror", ids: { trakt: 49, slug: "black-mirror" }, overview: "", aired_episodes: 2 },
+          seasons: [{ number: 1, episodes: [{ number: 1 }] }],
+        },
+      }),
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("/shows/black-mirror?extended=full")) {
+        return new Response(JSON.stringify({ title: "Black Mirror", overview: "An anthology of near-future stories." }), {
+          status: 200,
+        });
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await hydrateTraktItem(item.id);
+    const details = parseDetailsJson(
+      getDb().select().from(schema.mediaItems).all().find((row) => row.id === item.id)?.detailsJson,
+    );
+    expect(details?.overview).toBe("An anthology of near-future stories.");
+    expect(details?.peopleFetchedAt).toBe("2026-12-20T00:00:00.000Z");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refetch a show summary after Trakt returns an empty overview", async () => {
+    process.env.TRAKT_CLIENT_ID = "test-client";
+    const item = insertTraktItem({
+      slug: "show-empty-overview",
+      mediaType: "show",
+      title: "Empty Overview",
+      status: "watching",
+      externalId: "show:50",
+      detailsJson: serializeDetails(
+        compactDetails({
+          ...emptyDetails(),
+          peopleFetchedAt: "2026-12-20T00:00:00.000Z",
+          seasonsFetchedAt: "2026-12-20T00:00:00.000Z",
+        }),
+      ),
+      rawJson: JSON.stringify({
+        item: { show: { title: "Empty Overview", ids: { trakt: 50, slug: "empty-overview" }, overview: "" } },
+      }),
+    });
+
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ title: "Empty Overview", overview: "" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await hydrateTraktItem(item.id);
+    await hydrateTraktItem(item.id);
+
+    const details = parseDetailsJson(
+      getDb().select().from(schema.mediaItems).all().find((row) => row.id === item.id)?.detailsJson,
+    );
+    expect(details?.overview ?? null).toBeNull();
+    expect(details?.overviewMissing).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

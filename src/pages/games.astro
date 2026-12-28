@@ -5,6 +5,16 @@ import LibraryBrowser from "../components/LibraryBrowser";
 import { latestSyncAt, listLibrary } from "../lib/queries";
 
 const items = listLibrary(["game"]);
+const tabs = [
+  { id: "all", label: "All" },
+  { id: "playing", label: "Playing", status: "playing" },
+  { id: "completed", label: "Completed", status: "completed" },
+  { id: "backlog", label: "Backlog", status: "backlog" },
+  { id: "retired", label: "Retired", status: "retired" },
+  { id: "platinum", label: "100% / Platinum", platinum: true },
+];
+const requested = Astro.url.searchParams.get("status");
+const initialTab = tabs.find((tab) => tab.id === requested || tab.status === requested)?.id;
 ---
 
 <Base title="Games" current="/games">
@@ -14,13 +24,7 @@ const items = listLibrary(["game"]);
     items={items}
     platforms
     empty="No games yet. Sync HowLongToBeat from Admin."
-    tabs={[
-      { id: "all", label: "All" },
-      { id: "playing", label: "Playing", status: "playing" },
-      { id: "completed", label: "Completed", status: "completed" },
-      { id: "backlog", label: "Backlog", status: "backlog" },
-      { id: "retired", label: "Retired", status: "retired" },
-      { id: "platinum", label: "100% / Platinum", platinum: true },
-    ]}
+    tabs={tabs}
+    initialTab={initialTab}
   />
 </Base>

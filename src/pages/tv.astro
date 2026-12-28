@@ -5,6 +5,14 @@ import LibraryBrowser from "../components/LibraryBrowser";
 import { latestSyncAt, listLibrary } from "../lib/queries";
 
 const items = listLibrary(["show"]);
+const tabs = [
+  { id: "all", label: "All" },
+  { id: "watching", label: "In progress", status: "watching" },
+  { id: "completed", label: "Watched", status: "completed" },
+  { id: "watchlist", label: "Watchlist", status: "watchlist" },
+];
+const requested = Astro.url.searchParams.get("status");
+const initialTab = tabs.find((tab) => tab.id === requested || tab.status === requested)?.id;
 ---
 
 <Base title="TV shows" current="/tv">
@@ -14,11 +22,7 @@ const items = listLibrary(["show"]);
     items={items}
     ratingFilter
     empty="No TV shows yet. Add TRAKT_CLIENT_ID and sync from Admin."
-    tabs={[
-      { id: "all", label: "All" },
-      { id: "watching", label: "In progress", status: "watching" },
-      { id: "completed", label: "Watched", status: "completed" },
-      { id: "watchlist", label: "Watchlist", status: "watchlist" },
-    ]}
+    tabs={tabs}
+    initialTab={initialTab}
   />
 </Base>

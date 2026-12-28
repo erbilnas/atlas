@@ -36,10 +36,12 @@ export type MediaDetails = {
   crew: PersonCredit[];
   peopleFetchedAt: string | null;
   seasonsFetchedAt: string | null;
+  overviewFetchedAt: string | null;
   lastUpdatedAt: string | null;
   bulkAiredEpisodes: number | null;
   peopleMissing: boolean;
   seasonsMissing: boolean;
+  overviewMissing: boolean;
   platform: string | null;
   storefront: string | null;
   playCount: number | null;
@@ -110,10 +112,12 @@ export function emptyDetails(): MediaDetails {
     crew: [],
     peopleFetchedAt: null,
     seasonsFetchedAt: null,
+    overviewFetchedAt: null,
     lastUpdatedAt: null,
     bulkAiredEpisodes: null,
     peopleMissing: false,
     seasonsMissing: false,
+    overviewMissing: false,
     platform: null,
     storefront: null,
     playCount: null,
@@ -205,6 +209,48 @@ function people(value: unknown): PersonCredit[] {
     .filter((entry): entry is PersonCredit => Boolean(entry));
 }
 
+const PRINCIPAL_CREW_ROLES = new Set([
+  "director",
+  "creator",
+  "created by",
+  "writer",
+  "writers",
+  "screenplay",
+  "story",
+  "novel",
+  "book",
+  "comic book",
+  "author",
+  "teleplay",
+  "original story",
+  "original novel",
+  "source material",
+  "composer",
+  "original music composer",
+  "music",
+  "director of photography",
+  "cinematographer",
+]);
+
+export function isPrincipalCrewRole(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return PRINCIPAL_CREW_ROLES.has(role.trim().toLowerCase());
+}
+
+export function principalCrew(crew: PersonCredit[], limit = 8): PersonCredit[] {
+  const seen = new Set<string>();
+  const selected: PersonCredit[] = [];
+  for (const person of crew) {
+    if (!isPrincipalCrewRole(person.role)) continue;
+    const key = `${person.name.toLowerCase()}::${person.role?.toLowerCase() ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    selected.push(person);
+    if (selected.length >= limit) break;
+  }
+  return selected;
+}
+
 function seasons(value: unknown): SeasonProgress[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -272,10 +318,12 @@ export function normalizeDetails(input: Record<string, unknown>): MediaDetails {
     crew: people(input.crew),
     peopleFetchedAt: stringOrNull(input.peopleFetchedAt),
     seasonsFetchedAt: stringOrNull(input.seasonsFetchedAt),
+    overviewFetchedAt: stringOrNull(input.overviewFetchedAt),
     lastUpdatedAt: stringOrNull(input.lastUpdatedAt),
     bulkAiredEpisodes: numberOrNull(input.bulkAiredEpisodes),
     peopleMissing: input.peopleMissing === true,
     seasonsMissing: input.seasonsMissing === true,
+    overviewMissing: input.overviewMissing === true,
     platform: stringOrNull(input.platform),
     storefront: stringOrNull(input.storefront),
     playCount: numberOrNull(input.playCount),
