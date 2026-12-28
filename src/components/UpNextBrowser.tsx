@@ -1,14 +1,16 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MediaType } from "../db/schema";
-import { mediaTypes } from "../db/schema";
-import { collectionLabel, statusLabel } from "../lib/labels";
+import { collectionLabel, statusLabel, typeLabel } from "../lib/labels";
 import {
+  collectionsWithCandidates,
   durationLabel,
   filterUpNext,
   genreOptions,
   pickRandom,
   platformOptions,
-  shortList,
+  sampleCandidates,
+  sampleSeed,
+  scopedCandidates,
   type UpNextCandidate,
 } from "../lib/up-next";
 
@@ -24,6 +26,7 @@ const TIME_FILTERS = [
 
 type Props = {
   items: UpNextCandidate[];
+  seed: number;
 };
 
 function coverClass(mediaType: MediaType): string {
@@ -43,21 +46,49 @@ function coverClass(mediaType: MediaType): string {
   }
 }
 
-export default function UpNextBrowser({ items }: Props) {
+function cardDetail(item: UpNextCandidate): string | null {
+  if (item.platform) return item.platform;
+  if (!item.subtitle) return null;
+  if (item.subtitle === item.collection || item.subtitle === typeLabel(item.mediaType)) return null;
+  return item.subtitle;
+}
+
+export default function UpNextBrowser({ items, seed }: Props) {
   const [collection, setCollection] = useState<MediaType | "all">("all");
   const [timeId, setTimeId] = useState<(typeof TIME_FILTERS)[number]["id"]>("any");
   const [genre, setGenre] = useState("all");
   const [platform, setPlatform] = useState("all");
   const [picked, setPicked] = useState<UpNextCandidate | null>(null);
+  const [nonce, setNonce] = useState(0);
 
-  const genres = useMemo(() => genreOptions(items), [items]);
-  const platforms = useMemo(() => platformOptions(items), [items]);
+  const collections = useMemo(() => collectionsWithCandidates(items), [items]);
+  const scoped = useMemo(() => scopedCandidates(items, collection), [items, collection]);
+  const genres = useMemo(() => genreOptions(scoped), [scoped]);
+  const platforms = useMemo(() => platformOptions(scoped), [scoped]);
+  const activeGenre = genre !== "all" && !genres.includes(genre) ? "all" : genre;
+  const activePlatform = platform !== "all" && !platforms.includes(platform) ? "all" : platform;
   const maxMinutes = TIME_FILTERS.find((entry) => entry.id === timeId)?.minutes ?? null;
   const filtered = useMemo(
-    () => filterUpNext(items, { collection, maxMinutes, genre, platform }),
-    [items, collection, maxMinutes, genre, platform],
+    () => filterUpNext(items, { collection, maxMinutes, genre: activeGenre, platform: activePlatform }),
+    [items, collection, maxMinutes, activeGenre, activePlatform],
   );
-  const candidates = shortList(filtered.matches);
+  const candidates = useMemo(
+    () => sampleCandidates(filtered.matches, sampleSeed(seed, nonce)),
+    [filtered.matches, seed, nonce],
+  );
+
+  useEffect(() => {
+    if (activeGenre !== genre) setGenre(activeGenre);
+  }, [activeGenre, genre]);
+
+  useEffect(() => {
+    if (activePlatform !== platform) setPlatform(activePlatform);
+  }, [activePlatform, platform]);
+
+  function refreshSample() {
+    setNonce((value) => value + 1);
+    setPicked(null);
+  }
 
   function chooseRandom() {
     setPicked(pickRandom(filtered.matches));
@@ -70,12 +101,12 @@ export default function UpNextBrowser({ items }: Props) {
           value={collection}
           onChange={(event) => {
             setCollection(event.target.value as MediaType | "all");
-            setPicked(null);
+            refreshSample();
           }}
           aria-label="Collection"
         >
           <option value="all">All collections</option>
-          {mediaTypes.map((type) => (
+          {collections.map((type) => (
             <option key={type} value={type}>
               {collectionLabel(type)}
             </option>
@@ -85,7 +116,7 @@ export default function UpNextBrowser({ items }: Props) {
           value={timeId}
           onChange={(event) => {
             setTimeId(event.target.value as (typeof TIME_FILTERS)[number]["id"]);
-            setPicked(null);
+            refreshSample();
           }}
           aria-label="Available time"
         >
@@ -95,38 +126,45 @@ export default function UpNextBrowser({ items }: Props) {
             </option>
           ))}
         </select>
-        <select
-          value={genre}
-          onChange={(event) => {
-            setGenre(event.target.value);
-            setPicked(null);
-          }}
-          aria-label="Genre"
-        >
-          <option value="all">All genres</option>
-          {genres.map((entry) => (
-            <option key={entry} value={entry}>
-              {entry}
-            </option>
-          ))}
-        </select>
-        <select
-          value={platform}
-          onChange={(event) => {
-            setPlatform(event.target.value);
-            setPicked(null);
-          }}
-          aria-label="Platform"
-        >
-          <option value="all">All platforms</option>
-          {platforms.map((entry) => (
-            <option key={entry} value={entry}>
-              {entry}
-            </option>
-          ))}
-        </select>
+        {genres.length > 0 ? (
+          <select
+            value={activeGenre}
+            onChange={(event) => {
+              setGenre(event.target.value);
+              refreshSample();
+            }}
+            aria-label="Genre"
+          >
+            <option value="all">All genres</option>
+            {genres.map((entry) => (
+              <option key={entry} value={entry}>
+                {entry}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        {platforms.length > 0 ? (
+          <select
+            value={activePlatform}
+            onChange={(event) => {
+              setPlatform(event.target.value);
+              refreshSample();
+            }}
+            aria-label="Platform"
+          >
+            <option value="all">All platforms</option>
+            {platforms.map((entry) => (
+              <option key={entry} value={entry}>
+                {entry}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <button className="btn" type="button" onClick={chooseRandom} disabled={filtered.matches.length === 0}>
           Pick one at random
+        </button>
+        <button className="btn" type="button" onClick={refreshSample} disabled={filtered.matches.length === 0}>
+          Shuffle
         </button>
       </div>
 
@@ -140,6 +178,7 @@ export default function UpNextBrowser({ items }: Props) {
           <div>
             <p className="kicker">
               {picked.collection} · {statusLabel(picked.status)}
+              {cardDetail(picked) ? ` · ${cardDetail(picked)}` : ""}
             </p>
             <h2 className="display">
               <a href={`/item/${picked.slug}`}>{picked.title}</a>
@@ -176,7 +215,7 @@ export default function UpNextBrowser({ items }: Props) {
                   <strong>{item.title}</strong>
                   <span className="meta">
                     {item.collection} · {statusLabel(item.status)}
-                    {item.platform ? ` · ${item.platform}` : ""}
+                    {cardDetail(item) ? ` · ${cardDetail(item)}` : ""}
                   </span>
                 </span>
                 <span className={item.durationMinutes == null ? "mono meta" : "mono"}>{durationLabel(item)}</span>
@@ -187,7 +226,8 @@ export default function UpNextBrowser({ items }: Props) {
       )}
       {filtered.matches.length > candidates.length ? (
         <p className="meta up-next-note">
-          Showing {candidates.length} of {filtered.matches.length}. Narrow the filters or pick one at random.
+          Showing a sample of {candidates.length} of {filtered.matches.length}. Shuffle for another set, or pick one at
+          random.
         </p>
       ) : null}
     </section>

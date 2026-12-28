@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { getDb, schema } from "../src/db";
 import { searchPublicItems } from "../src/lib/queries";
+import { normalizeTitle } from "../src/lib/normalize";
 import {
   SEARCH_HIT_KEYS,
   SEARCH_RESULT_LIMIT,
+  foldSearchTitle,
   publicSearchPayload,
   sanitizeSearchQuery,
   searchCatalog,
@@ -27,6 +29,20 @@ describe("search matching", () => {
     expect(titleMatchesQuery("Amélie", "AMELIE")).toBe(true);
     expect(titleMatchesQuery("Dune", "dune")).toBe(true);
     expect(titleMatchesQuery("Dune", "hyperion")).toBe(false);
+  });
+
+  it("folds Turkish dotless i for search without changing title matching", () => {
+    expect(normalizeTitle("Kış")).not.toBe("kis");
+    expect(foldSearchTitle("Kış")).toBe("kis");
+    expect(foldSearchTitle("İstanbul")).toBe("istanbul");
+    expect(titleMatchesQuery("Kış", "kis")).toBe(true);
+    expect(titleMatchesQuery("İstanbul", "istanbul")).toBe(true);
+    expect(
+      searchCatalog(
+        [{ slug: "kis", title: "Kış", mediaType: "book", releaseYear: 2002, coverImageId: null }],
+        "kis",
+      ).map((hit) => hit.slug),
+    ).toEqual(["kis"]);
   });
 
   it("requires every query token to appear in the title", () => {

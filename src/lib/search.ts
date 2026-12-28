@@ -2,6 +2,10 @@ import type { MediaType } from "../db/schema";
 import { collectionLabel } from "./labels";
 import { normalizeTitle } from "./normalize";
 
+export function foldSearchTitle(value: string): string {
+  return normalizeTitle(value.replaceAll("ı", "i").replaceAll("İ", "i"));
+}
+
 export const SEARCH_RESULT_LIMIT = 8;
 export const SEARCH_QUERY_MAX_LENGTH = 80;
 
@@ -29,20 +33,20 @@ export function sanitizeSearchQuery(raw: string | null | undefined): string {
 }
 
 export function searchTokens(query: string): string[] {
-  const folded = normalizeTitle(query);
+  const folded = foldSearchTitle(query);
   return folded ? folded.split(" ") : [];
 }
 
 export function titleMatchesQuery(title: string, query: string): boolean {
   const tokens = searchTokens(query);
   if (tokens.length === 0) return false;
-  const haystack = normalizeTitle(title);
+  const haystack = foldSearchTitle(title);
   return tokens.every((token) => haystack.includes(token));
 }
 
 function matchRank(title: string, query: string): number {
-  const haystack = normalizeTitle(title);
-  const needle = normalizeTitle(query);
+  const haystack = foldSearchTitle(title);
+  const needle = foldSearchTitle(query);
   if (!needle) return 9;
   if (haystack === needle) return 0;
   if (haystack.startsWith(needle)) return 1;

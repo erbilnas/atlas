@@ -1,10 +1,12 @@
 ---
 import Base from "../layouts/Base.astro";
-import BarChart from "../components/BarChart.astro";
+import { foldPlatforms, previewFinished } from "../lib/achievements";
 import { getAchievementsOverview } from "../lib/queries";
 import { formatDay } from "../lib/labels";
 
 const overview = getAchievementsOverview();
+const platformRows = foldPlatforms(overview.platforms);
+const finished = previewFinished(overview.finished);
 
 function gameHref(slug: string | null): string | null {
   return slug ? `/item/${slug}` : null;
@@ -13,19 +15,19 @@ function gameHref(slug: string | null): string | null {
 
 <Base title="Achievements" current="/achievements">
   <header class="catalog-head">
-    <p class="kicker">VIEW / ACHIEVEMENTS</p>
+    <p class="kicker">ACHIEVEMENTS</p>
     <h1 class="display">Achievements</h1>
-    <p class="meta">Per game totals from stored Exophase data. Individual awards are not imported.</p>
+    <p class="meta">Award progress for games you have played.</p>
   </header>
 
   {
     overview.games === 0 ? (
-      <p class="empty-note meta">No Exophase games with awards are stored yet. Sync or import from Admin.</p>
+      <p class="empty-note meta">No played games with awards yet.</p>
     ) : (
       <>
         <section class="dash-stats">
           <div>
-            <span class="mono meta">Games</span>
+            <span class="mono meta">Games played</span>
             <strong>{overview.games}</strong>
           </div>
           <div>
@@ -55,8 +57,7 @@ function gameHref(slug: string | null): string | null {
           <div class="section-head">
             <h2>By platform</h2>
           </div>
-          <BarChart rows={overview.platforms.map((row) => ({ label: row.platform, value: row.games }))} />
-          <div class="table-scroll" style="margin-top: 1rem;">
+          <div class="table-scroll">
             <table class="ledger">
               <thead>
                 <tr>
@@ -68,7 +69,7 @@ function gameHref(slug: string | null): string | null {
                 </tr>
               </thead>
               <tbody>
-                {overview.platforms.map((row) => (
+                {platformRows.map((row) => (
                   <tr>
                     <td>{row.platform}</td>
                     <td class="mono">{row.games}</td>
@@ -90,7 +91,7 @@ function gameHref(slug: string | null): string | null {
             <span class="mono meta">{String(overview.closest.length).padStart(2, "0")}</span>
           </div>
           {overview.closest.length === 0 ? (
-            <p class="meta">Every stored game with awards is already complete.</p>
+            <p class="meta">Every played game with awards is already complete.</p>
           ) : (
             <div class="table-scroll">
               <table class="ledger">
@@ -130,35 +131,73 @@ function gameHref(slug: string | null): string | null {
             <span class="mono meta">{String(overview.finished.length).padStart(2, "0")}</span>
           </div>
           {overview.finished.length === 0 ? (
-            <p class="meta">No stored game has reached 100% yet.</p>
+            <p class="meta">No played game has reached 100% yet.</p>
           ) : (
-            <div class="table-scroll">
-              <table class="ledger">
-                <thead>
-                  <tr>
-                    <th>Game</th>
-                    <th>Platform</th>
-                    <th>Awards</th>
-                    <th>Completed</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.finished.map((row) => {
-                    const href = gameHref(row.slug);
-                    return (
-                      <tr>
-                        <td>{href ? <a href={href}>{row.title}</a> : row.title}</td>
-                        <td class="mono">{row.platform ?? "Unknown"}</td>
-                        <td class="mono">
-                          {row.earnedAwards}/{row.totalAwards}
-                        </td>
-                        <td class="mono">{formatDay(row.completionDate) ?? formatDay(row.lastPlayedAt) ?? "Unknown"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div class="table-scroll">
+                <table class="ledger">
+                  <thead>
+                    <tr>
+                      <th>Game</th>
+                      <th>Platform</th>
+                      <th>Awards</th>
+                      <th>Completed</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {finished.recent.map((row) => {
+                      const href = gameHref(row.slug);
+                      return (
+                        <tr>
+                          <td>{href ? <a href={href}>{row.title}</a> : row.title}</td>
+                          <td class="mono">{row.platform ?? "Unknown"}</td>
+                          <td class="mono">
+                            {row.earnedAwards}/{row.totalAwards}
+                          </td>
+                          <td class="mono">{formatDay(row.completionDate) ?? formatDay(row.lastPlayedAt) ?? "Unknown"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {finished.rest.length > 0 ? (
+                <details class="more-list">
+                  <summary>
+                    Show {finished.rest.length} more completed {finished.rest.length === 1 ? "game" : "games"}
+                  </summary>
+                  <div class="table-scroll">
+                    <table class="ledger">
+                      <thead>
+                        <tr>
+                          <th>Game</th>
+                          <th>Platform</th>
+                          <th>Awards</th>
+                          <th>Completed</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {finished.rest.map((row) => {
+                          const href = gameHref(row.slug);
+                          return (
+                            <tr>
+                              <td>{href ? <a href={href}>{row.title}</a> : row.title}</td>
+                              <td class="mono">{row.platform ?? "Unknown"}</td>
+                              <td class="mono">
+                                {row.earnedAwards}/{row.totalAwards}
+                              </td>
+                              <td class="mono">
+                                {formatDay(row.completionDate) ?? formatDay(row.lastPlayedAt) ?? "Unknown"}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              ) : null}
+            </>
           )}
         </section>
       </>

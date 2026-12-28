@@ -1,4 +1,4 @@
-import type { MediaType } from "../db/schema";
+import { mediaTypes, type MediaType } from "../db/schema";
 import type { MediaDetails } from "./details";
 import { collectionLabel, formatMinutes } from "./labels";
 import { titleCaseLabel } from "./text";
@@ -17,6 +17,7 @@ export type UpNextCandidate = {
   status: string;
   releaseYear: number | null;
   coverUrl: string;
+  subtitle: string | null;
   platform: string | null;
   genres: string[];
   durationMinutes: number | null;
@@ -60,6 +61,7 @@ export function estimateDuration(mediaType: MediaType, details: MediaDetails | n
     }
     case "show": {
       const runtime = positive(details.runtimeMinutes);
+      if (details.remainingEpisodes === 0) return { minutes: null, source: null };
       const episodes = positive(details.remainingEpisodes) ?? positive(details.airedEpisodes);
       if (runtime && episodes) return { minutes: runtime * episodes, source: "stored" };
       return { minutes: null, source: null };
@@ -103,6 +105,29 @@ export function platformOptions(items: UpNextCandidate[]): string[] {
   );
 }
 
+export function collectionsWithCandidates(items: UpNextCandidate[]): MediaType[] {
+  const present = new Set(items.map((item) => item.mediaType));
+  return mediaTypes.filter((type) => present.has(type));
+}
+
+export function scopedCandidates(items: UpNextCandidate[], collection: MediaType | "all"): UpNextCandidate[] {
+  return collection === "all" ? items : items.filter((item) => item.mediaType === collection);
+}
+
+export function upNextPlatform(
+  mediaType: MediaType,
+  detailsPlatform: string | null | undefined,
+  sourcePlatform: string | null | undefined,
+  subtitle: string | null | undefined,
+): string | null {
+  if (mediaType !== "game") return null;
+  for (const value of [detailsPlatform, sourcePlatform, subtitle]) {
+    const trimmed = value?.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
 function matchesGenre(item: UpNextCandidate, genre: string): boolean {
   if (!genre || genre === "all") return true;
   return item.genres.some((entry) => (titleCaseLabel(entry) ?? entry) === genre);
@@ -140,6 +165,35 @@ export function shortList(items: UpNextCandidate[], limit = UP_NEXT_LIST_LIMIT):
   return items.slice(0, Math.max(0, limit));
 }
 
+function nextSeed(state: number): number {
+  return (Math.imul(state, 1664525) + 1013904223) >>> 0;
+}
+
+export function shuffleWithSeed<T>(items: readonly T[], seed: number): T[] {
+  const next = [...items];
+  let state = seed >>> 0 || 1;
+  for (let index = next.length - 1; index > 0; index -= 1) {
+    state = nextSeed(state);
+    const swap = Math.floor((state / 0x100000000) * (index + 1));
+    const current = next[index]!;
+    next[index] = next[swap]!;
+    next[swap] = current;
+  }
+  return next;
+}
+
+export function sampleCandidates(
+  items: UpNextCandidate[],
+  seed: number,
+  limit = UP_NEXT_LIST_LIMIT,
+): UpNextCandidate[] {
+  return shortList(shuffleWithSeed(items, seed), limit);
+}
+
+export function sampleSeed(base: number, nonce: number): number {
+  return ((base >>> 0) + (nonce >>> 0)) >>> 0 || 1;
+}
+
 export function pickRandom<T>(items: T[], random: () => number = Math.random): T | null {
   if (items.length === 0) return null;
   const index = Math.min(items.length - 1, Math.floor(random() * items.length));
@@ -154,6 +208,7 @@ export function toUpNextCandidate(input: {
   status: string;
   releaseYear: number | null;
   coverUrl: string;
+  subtitle: string | null;
   platform: string | null;
   details: MediaDetails | null;
 }): UpNextCandidate {
@@ -167,6 +222,7 @@ export function toUpNextCandidate(input: {
     status: input.status,
     releaseYear: input.releaseYear,
     coverUrl: input.coverUrl,
+    subtitle: input.subtitle,
     platform: input.platform,
     genres: input.details?.genres ?? [],
     durationMinutes: duration.minutes,

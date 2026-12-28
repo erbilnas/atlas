@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { MediaType } from "../db/schema";
 import {
@@ -14,7 +14,7 @@ import {
 } from "./dashboard";
 import { detailsFromSourceRaw, emptyDetails, mergeDetails, parseDetailsJson } from "./details";
 import { coverSrc, publicSearchPayload, searchCatalog, type SearchHit } from "./search";
-import { isUpNextStatus, toUpNextCandidate, type UpNextCandidate } from "./up-next";
+import { isUpNextStatus, toUpNextCandidate, upNextPlatform, type UpNextCandidate } from "./up-next";
 
 export type LibraryCard = {
   id: number;
@@ -53,10 +53,8 @@ function hiddenItemIds(): Set<number> {
 }
 
 export function searchPublicItems(query: string): { results: SearchHit[] } {
-  const hidden = hiddenItemIds();
   const candidates = getDb()
     .select({
-      id: schema.mediaItems.id,
       slug: schema.mediaItems.slug,
       title: schema.mediaItems.title,
       mediaType: schema.mediaItems.mediaType,
@@ -64,6 +62,8 @@ export function searchPublicItems(query: string): { results: SearchHit[] } {
       coverImageId: schema.mediaItems.coverImageId,
     })
     .from(schema.mediaItems)
+    .leftJoin(schema.userExtensions, eq(schema.userExtensions.mediaItemId, schema.mediaItems.id))
+    .where(or(isNull(schema.userExtensions.mediaItemId), eq(schema.userExtensions.isHidden, false)))
     .all()
     .map((item) => ({
       slug: item.slug,
@@ -71,7 +71,6 @@ export function searchPublicItems(query: string): { results: SearchHit[] } {
       mediaType: item.mediaType,
       releaseYear: item.releaseYear,
       coverImageId: item.coverImageId,
-      hidden: hidden.has(item.id),
     }));
   return publicSearchPayload(searchCatalog(candidates, query));
 }
@@ -103,7 +102,8 @@ export function listUpNextCandidates(): UpNextCandidate[] {
       status: item.status,
       releaseYear: item.releaseYear,
       coverUrl: coverUrl(item.coverImageId),
-      platform: details?.platform ?? source?.platform ?? item.subtitle,
+      subtitle: item.subtitle,
+      platform: upNextPlatform(item.mediaType, details?.platform, source?.platform, item.subtitle),
       details,
     });
   });

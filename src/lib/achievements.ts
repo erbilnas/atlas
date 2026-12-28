@@ -43,6 +43,8 @@ export type AchievementOverview = {
 };
 
 export const CLOSEST_LIMIT = 12;
+export const FINISHED_PREVIEW = 12;
+export const PLATFORM_PREVIEW = 8;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -80,8 +82,35 @@ function withDerived(row: AchievementInput): AchievementGame {
   };
 }
 
+export function isPlayedGame(row: Pick<AchievementInput, "earnedAwards" | "totalAwards">): boolean {
+  return row.totalAwards > 0 && row.earnedAwards > 0;
+}
+
+export function previewFinished<T>(rows: T[], limit = FINISHED_PREVIEW): { recent: T[]; rest: T[] } {
+  return { recent: rows.slice(0, limit), rest: rows.slice(limit) };
+}
+
+export function foldPlatforms(rows: PlatformBreakdown[], limit = PLATFORM_PREVIEW): PlatformBreakdown[] {
+  if (rows.length <= limit) return rows;
+  const head = rows.slice(0, limit);
+  const tail = rows.slice(limit);
+  const earnedAwards = tail.reduce((sum, row) => sum + row.earnedAwards, 0);
+  const totalAwards = tail.reduce((sum, row) => sum + row.totalAwards, 0);
+  return [
+    ...head,
+    {
+      platform: "Other",
+      games: tail.reduce((sum, row) => sum + row.games, 0),
+      earnedAwards,
+      totalAwards,
+      percent: totalAwards > 0 ? Math.round((earnedAwards / totalAwards) * 100) : 0,
+      completed: tail.reduce((sum, row) => sum + row.completed, 0),
+    },
+  ];
+}
+
 export function aggregateAchievements(rows: AchievementInput[], closestLimit = CLOSEST_LIMIT): AchievementOverview {
-  const games = rows.filter((row) => row.totalAwards > 0).map(withDerived);
+  const games = rows.filter(isPlayedGame).map(withDerived);
   const earnedAwards = games.reduce((sum, row) => sum + row.earnedAwards, 0);
   const totalAwards = games.reduce((sum, row) => sum + row.totalAwards, 0);
   const platforms = new Map<string, PlatformBreakdown>();

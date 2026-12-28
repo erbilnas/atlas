@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { aggregateAchievements, completionDateFromRaw, isCompleteGame } from "../src/lib/achievements";
+import {
+  aggregateAchievements,
+  completionDateFromRaw,
+  foldPlatforms,
+  isCompleteGame,
+  isPlayedGame,
+  previewFinished,
+} from "../src/lib/achievements";
 
 const rows = [
   {
@@ -58,6 +65,20 @@ const rows = [
     completionDate: null,
     slug: null,
   },
+  {
+    title: "Unplayed Trophy List",
+    platform: "Xbox",
+    earnedAwards: 0,
+    totalAwards: 40,
+    percent: 0,
+    earnedBronze: 0,
+    earnedSilver: 0,
+    earnedGold: 0,
+    earnedPlatinum: 0,
+    lastPlayedAt: null,
+    completionDate: null,
+    slug: null,
+  },
 ];
 
 describe("achievement aggregation", () => {
@@ -70,6 +91,34 @@ describe("achievement aggregation", () => {
     expect(overview.completed).toBe(1);
     expect(overview.platinum).toBe(1);
     expect(overview.bronze).toBe(36);
+  });
+
+  it("counts only games with at least one earned award", () => {
+    expect(isPlayedGame({ earnedAwards: 0, totalAwards: 40 })).toBe(false);
+    expect(isPlayedGame({ earnedAwards: 1, totalAwards: 40 })).toBe(true);
+    const overview = aggregateAchievements(rows);
+    expect(overview.games).toBe(3);
+    expect(overview.platforms.map((row) => row.platform)).toEqual(["PC", "Switch"]);
+    expect(overview.closest.map((row) => row.title)).not.toContain("Unplayed Trophy List");
+  });
+
+  it("previews the most recent completed games and folds extra platforms", () => {
+    const finished = Array.from({ length: 15 }, (_, index) => `Game ${index + 1}`);
+    expect(previewFinished(finished)).toEqual({
+      recent: finished.slice(0, 12),
+      rest: finished.slice(12),
+    });
+    const platforms = Array.from({ length: 10 }, (_, index) => ({
+      platform: `Platform ${index + 1}`,
+      games: 10 - index,
+      earnedAwards: 10 - index,
+      totalAwards: 20,
+      percent: 50,
+      completed: 0,
+    }));
+    const folded = foldPlatforms(platforms);
+    expect(folded).toHaveLength(9);
+    expect(folded[8]).toMatchObject({ platform: "Other", games: 3, earnedAwards: 3, totalAwards: 40, completed: 0 });
   });
 
   it("breaks totals down by platform", () => {
