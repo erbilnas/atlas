@@ -381,10 +381,36 @@ textarea {
 
 .season-block summary {
   cursor: pointer;
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  gap: 0.55rem 0.75rem;
   padding: 0.35rem 0;
+  list-style: none;
+}
+
+.season-block summary::-webkit-details-marker {
+  display: none;
+}
+
+.season-block summary::before {
+  content: "+";
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  width: 0.8rem;
+}
+
+.season-block[open] summary::before {
+  content: "–";
+}
+
+.active-more {
+  margin: 1rem 0 0;
+}
+
+.active-more a {
+  text-decoration: underline;
 }
 
 .episode.watched {

@@ -5,8 +5,10 @@ import {
   compactDetails,
   detailsFromSourceRaw,
   emptyDetails,
+  isPrincipalCrewRole,
   mergeDetails,
   parseDetailsJson,
+  principalCrew,
   serializeDetails,
   type MediaDetails,
   type PersonCredit,
@@ -70,26 +72,57 @@ export function peopleFromPayload(payload: unknown): { cast: PersonCredit[]; cre
     : [];
   const crewRoot = body.crew && typeof body.crew === "object" ? (body.crew as Record<string, unknown>) : {};
   const crew: PersonCredit[] = [];
-  for (const department of ["created by", "directing", "writing"]) {
-    const members = crewRoot[department];
+  for (const [department, members] of Object.entries(crewRoot)) {
     if (!Array.isArray(members)) continue;
     for (const member of members) {
       const row = member as { person?: { name?: string }; jobs?: string[]; job?: string };
       const name = plainText(row.person?.name);
       if (!name) continue;
-      crew.push({ name, role: plainText(row.jobs?.[0] ?? row.job ?? department) });
-      if (crew.length >= 6) return { cast, crew };
+      const jobs = [...(row.jobs ?? []), row.job, department]
+        .map((job) => plainText(job))
+        .filter((job): job is string => Boolean(job));
+      const roles = jobs.filter((job) => isPrincipalCrewRole(job));
+      for (const role of roles) crew.push({ name, role });
     }
   }
-  return { cast, crew };
+  return { cast, crew: principalCrew(crew) };
 }
 
 function needsPeople(details: MediaDetails | null): boolean {
-  return !details?.peopleFetchedAt && !details?.peopleMissing;
+  if (details?.peopleMissing) return false;
+  return !details?.peopleFetchedAt || !details.peoplePrincipalAt;
 }
 
 function needsSeasons(mediaType: string, details: MediaDetails | null): boolean {
   return mediaType === "show" && !details?.seasonsFetchedAt && !details?.seasonsMissing;
+}
+
+function needsOverview(details: MediaDetails | null): boolean {
+  return !details?.overview && !details?.overviewFetchedAt && !details?.overviewMissing;
+}
+
+function detailsFromSummary(payload: unknown): MediaDetails {
+  const media = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  const overview = plainText(typeof media.overview === "string" ? media.overview : null);
+  const genres = Array.isArray(media.genres)
+    ? media.genres.map((genre) => plainText(typeof genre === "string" ? genre : null)).filter((genre): genre is string => Boolean(genre))
+    : [];
+  return compactDetails({
+    ...emptyDetails(),
+    overview,
+    genres,
+    runtimeMinutes: typeof media.runtime === "number" && media.runtime > 0 ? media.runtime : null,
+    network: plainText(typeof media.network === "string" ? media.network : null),
+    certification: plainText(typeof media.certification === "string" ? media.certification : null),
+    country: plainText(typeof media.country === "string" ? media.country : null),
+    language: plainText(typeof media.language === "string" ? media.language : null),
+    trailer: typeof media.trailer === "string" && media.trailer.startsWith("http") ? media.trailer : null,
+    communityRating: typeof media.rating === "number" ? media.rating : null,
+    votes: typeof media.votes === "number" ? media.votes : null,
+    airStatus: plainText(typeof media.status === "string" ? media.status : null),
+    overviewFetchedAt: new Date().toISOString(),
+    overviewMissing: !overview,
+  });
 }
 
 async function traktGet(url: string, accessToken: string | null): Promise<{ status: number; body: unknown }> {
@@ -151,6 +184,8 @@ function persistHydration(
     ...details,
     peopleMissing: latest.details.peopleMissing || details.peopleMissing,
     seasonsMissing: latest.details.seasonsMissing || details.seasonsMissing,
+    overviewMissing: Boolean((latest.details.overviewMissing || details.overviewMissing) && !details.overview),
+    overview: details.overview ?? latest.details.overview,
   });
 
   let nextStatus = latest.item.status;
@@ -201,7 +236,13 @@ async function hydrateNow(mediaItemId: number): Promise<void> {
     if (!config.traktClientId()) return;
     const start = readHydrationState(mediaItemId);
     if (!start) return;
-    if (!needsPeople(start.details) && !needsSeasons(start.item.mediaType, start.details)) return;
+    if (
+      !needsPeople(start.details) &&
+      !needsSeasons(start.item.mediaType, start.details) &&
+      !needsOverview(start.details)
+    ) {
+      return;
+    }
 
     const accessToken = await getValidTraktAccessToken();
     const id = start.source.externalId.split(":")[1];
@@ -223,26 +264,46 @@ async function hydrateNow(mediaItemId: number): Promise<void> {
     let patch = emptyDetails();
     let catalog: TraktSeasonCatalog[] | null = null;
 
-    if (needsPeople(start.details)) {
-      const people = await traktGet(`https://api.trakt.tv/${kind}/${slugOrId}/people`, accessToken);
+    const overviewPromise = needsOverview(start.details)
+      ? traktGet(`https://api.trakt.tv/${kind}/${slugOrId}?extended=full`, accessToken)
+      : null;
+    const peoplePromise = needsPeople(start.details)
+      ? traktGet(`https://api.trakt.tv/${kind}/${slugOrId}/people`, accessToken)
+      : null;
+    const seasonsPromise = needsSeasons(start.item.mediaType, start.details)
+      ? traktGet(`https://api.trakt.tv/shows/${slugOrId}/seasons?extended=full,episodes`, accessToken)
+      : null;
+
+    const [summary, people, seasons] = await Promise.all([overviewPromise, peoplePromise, seasonsPromise]);
+
+    if (summary) {
+      if (summary.status === 404) {
+        patch = compactDetails({ ...patch, overviewMissing: true, overviewFetchedAt: new Date().toISOString() });
+      } else if (summary.status === 200) {
+        patch = mergeDetails(patch, detailsFromSummary(summary.body)) ?? patch;
+      }
+    }
+
+    if (people) {
       if (people.status === 404) {
         patch = compactDetails({ ...patch, peopleMissing: true });
       } else if (people.status === 200) {
         const credits = peopleFromPayload(people.body);
-        patch = compactDetails({
-          ...patch,
-          cast: credits.cast,
-          crew: credits.crew,
-          peopleFetchedAt: new Date().toISOString(),
-        });
+        patch =
+          mergeDetails(
+            patch,
+            compactDetails({
+              ...emptyDetails(),
+              cast: credits.cast,
+              crew: credits.crew,
+              peopleFetchedAt: new Date().toISOString(),
+              peoplePrincipalAt: new Date().toISOString(),
+            }),
+          ) ?? patch;
       }
     }
 
-    if (needsSeasons(start.item.mediaType, start.details)) {
-      const seasons = await traktGet(
-        `https://api.trakt.tv/shows/${slugOrId}/seasons?extended=full,episodes`,
-        accessToken,
-      );
+    if (seasons) {
       if (seasons.status === 404) {
         patch = compactDetails({ ...patch, seasonsMissing: true });
       } else if (seasons.status === 200 && Array.isArray(seasons.body)) {
@@ -304,10 +365,11 @@ export async function backfillTraktDetails(budget = BACKFILL_BUDGET): Promise<nu
     const details = parseDetailsJson(item.detailsJson);
     const people = needsPeople(details);
     const seasons = needsSeasons(item.mediaType, details);
-    if (!people && !seasons) continue;
+    const overview = needsOverview(details);
+    if (!people && !seasons && !overview) continue;
     const before = requestTimes.length;
     await hydrateTraktItem(item.id);
-    used += Math.max(requestTimes.length - before, people || seasons ? 1 : 0);
+    used += Math.max(requestTimes.length - before, people || seasons || overview ? 1 : 0);
   }
   return used;
 }

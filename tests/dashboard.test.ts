@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { aggregateDashboard } from "../src/lib/dashboard";
+import { getDb, schema } from "../src/db";
+import { ACTIVE_PREVIEW_LIMIT, aggregateDashboard, previewActiveItems } from "../src/lib/dashboard";
 import { serializeDetails, emptyDetails, compactDetails } from "../src/lib/details";
+import { getDashboard } from "../src/lib/queries";
 
 describe("dashboard aggregation", () => {
   it("counts collections, statuses, ratings, months, pages, and genres from stored rows", () => {
@@ -95,5 +97,40 @@ describe("dashboard aggregation", () => {
     );
     expect(stats.pages).toBe(120);
     expect(stats.genres).toEqual([{ genre: "Science fiction", count: 1 }]);
+  });
+
+  it("keeps only a compact in-progress preview", () => {
+    const items = Array.from({ length: 40 }, (_, index) => index);
+    expect(previewActiveItems(items)).toHaveLength(ACTIVE_PREVIEW_LIMIT);
+    expect(previewActiveItems(items.slice(0, 5))).toHaveLength(5);
+  });
+
+  it("bounds the overview in-progress list and keeps the total count", () => {
+    const db = getDb();
+    const now = new Date().toISOString();
+    for (let index = 0; index < 20; index += 1) {
+      db.insert(schema.mediaItems)
+        .values({
+          slug: `show-active-preview-${index}`,
+          mediaType: "show",
+          title: `Active Show ${index}`,
+          normalizedTitle: `active show ${index}`,
+          status: "watching",
+          primarySource: "trakt",
+          addedAt: `2099-12-${String(index + 1).padStart(2, "0")}`,
+          detailsJson: serializeDetails(
+            compactDetails({ ...emptyDetails(), lastWatchedAt: `2099-12-${String(index + 1).padStart(2, "0")}` }),
+          ),
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+
+    const dash = getDashboard();
+    expect(dash.activeTotal).toBeGreaterThanOrEqual(20);
+    expect(dash.active.length).toBe(ACTIVE_PREVIEW_LIMIT);
+    expect(dash.active[0]?.title).toBe("Active Show 19");
+    expect(dash.stats.inProgress).toBeGreaterThanOrEqual(20);
   });
 });

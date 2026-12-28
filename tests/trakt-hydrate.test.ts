@@ -353,4 +353,190 @@ describe("Trakt lazy hydration", () => {
     await Promise.resolve();
     await Promise.resolve();
   });
+
+  it("fills a missing TV overview from the show summary even after people and seasons were cached", async () => {
+    process.env.TRAKT_CLIENT_ID = "test-client";
+    const item = insertTraktItem({
+      slug: "show-black-mirror-overview",
+      mediaType: "show",
+      title: "Black Mirror",
+      status: "watching",
+      externalId: "show:49",
+      detailsJson: serializeDetails(
+        compactDetails({
+          ...emptyDetails(),
+          peopleFetchedAt: "2026-12-20T00:00:00.000Z",
+          peoplePrincipalAt: "2026-12-20T00:00:00.000Z",
+          seasonsFetchedAt: "2026-12-20T00:00:00.000Z",
+          lastWatchedAt: "2026-04-30",
+        }),
+      ),
+      rawJson: JSON.stringify({
+        item: {
+          last_watched_at: "2026-04-30T00:00:00.000Z",
+          show: { title: "Black Mirror", ids: { trakt: 49, slug: "black-mirror" }, overview: "", aired_episodes: 2 },
+          seasons: [{ number: 1, episodes: [{ number: 1 }] }],
+        },
+      }),
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("/shows/black-mirror?extended=full")) {
+        return new Response(JSON.stringify({ title: "Black Mirror", overview: "An anthology of near-future stories." }), {
+          status: 200,
+        });
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await hydrateTraktItem(item.id);
+    const details = parseDetailsJson(
+      getDb().select().from(schema.mediaItems).all().find((row) => row.id === item.id)?.detailsJson,
+    );
+    expect(details?.overview).toBe("An anthology of near-future stories.");
+    expect(details?.peopleFetchedAt).toBe("2026-12-20T00:00:00.000Z");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refetch a show summary after Trakt returns an empty overview", async () => {
+    process.env.TRAKT_CLIENT_ID = "test-client";
+    const item = insertTraktItem({
+      slug: "show-empty-overview",
+      mediaType: "show",
+      title: "Empty Overview",
+      status: "watching",
+      externalId: "show:50",
+      detailsJson: serializeDetails(
+        compactDetails({
+          ...emptyDetails(),
+          peopleFetchedAt: "2026-12-20T00:00:00.000Z",
+          peoplePrincipalAt: "2026-12-20T00:00:00.000Z",
+          seasonsFetchedAt: "2026-12-20T00:00:00.000Z",
+        }),
+      ),
+      rawJson: JSON.stringify({
+        item: { show: { title: "Empty Overview", ids: { trakt: 50, slug: "empty-overview" }, overview: "" } },
+      }),
+    });
+
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ title: "Empty Overview", overview: "" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await hydrateTraktItem(item.id);
+    await hydrateTraktItem(item.id);
+
+    const details = parseDetailsJson(
+      getDb().select().from(schema.mediaItems).all().find((row) => row.id === item.id)?.detailsJson,
+    );
+    expect(details?.overview ?? null).toBeNull();
+    expect(details?.overviewMissing).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refetches people once for a title hydrated before principal crew filtering", async () => {
+    process.env.TRAKT_CLIENT_ID = "test-client";
+    const item = insertTraktItem({
+      slug: "movie-dune-legacy-crew",
+      mediaType: "movie",
+      title: "Dune: Part Three",
+      status: "completed",
+      externalId: "movie:51",
+      detailsJson: serializeDetails(
+        compactDetails({
+          ...emptyDetails(),
+          overview: "Paul Atreides unites with the Fremen.",
+          overviewFetchedAt: "2026-12-20T00:00:00.000Z",
+          peopleFetchedAt: "2026-12-20T00:00:00.000Z",
+          crew: [
+            { name: "Denis Villeneuve", role: "Director" },
+            { name: "Frank Herbert", role: "Novel" },
+          ],
+        }),
+      ),
+      rawJson: JSON.stringify({
+        item: { movie: { title: "Dune: Part Three", ids: { trakt: 51, slug: "dune-part-three-2026" } } },
+      }),
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("/movies/dune-part-three-2026/people")) {
+        return new Response(
+          JSON.stringify({
+            cast: [],
+            crew: {
+              sound: [{ person: { name: "Hans Zimmer" }, jobs: ["Original Music Composer"] }],
+              writing: [
+                { person: { name: "Jon Spaihts" }, jobs: ["Screenplay"] },
+                { person: { name: "Frank Herbert" }, jobs: ["Novel"] },
+              ],
+              directing: [{ person: { name: "Denis Villeneuve" }, jobs: ["Director"] }],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await hydrateTraktItem(item.id);
+    await hydrateTraktItem(item.id);
+
+    const details = parseDetailsJson(
+      getDb().select().from(schema.mediaItems).all().find((row) => row.id === item.id)?.detailsJson,
+    );
+    expect(details?.crew).toEqual([
+      { name: "Denis Villeneuve", role: "Director" },
+      { name: "Jon Spaihts", role: "Screenplay" },
+      { name: "Frank Herbert", role: "Novel" },
+      { name: "Hans Zimmer", role: "Original Music Composer" },
+    ]);
+    expect(details?.peoplePrincipalAt).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refetch people again when a refreshed title has no principal crew", async () => {
+    process.env.TRAKT_CLIENT_ID = "test-client";
+    const item = insertTraktItem({
+      slug: "movie-no-principal-crew",
+      mediaType: "movie",
+      title: "No Principal Crew",
+      status: "completed",
+      externalId: "movie:52",
+      detailsJson: serializeDetails(
+        compactDetails({
+          ...emptyDetails(),
+          overview: "A short film.",
+          overviewFetchedAt: "2026-12-20T00:00:00.000Z",
+          peopleFetchedAt: "2026-12-20T00:00:00.000Z",
+          crew: [{ name: "Sheila Waldron", role: "Script Supervisor" }],
+        }),
+      ),
+      rawJson: JSON.stringify({
+        item: { movie: { title: "No Principal Crew", ids: { trakt: 52, slug: "no-principal-crew" } } },
+      }),
+    });
+
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          cast: [],
+          crew: { production: [{ person: { name: "Sheila Waldron" }, jobs: ["Script Supervisor"] }] },
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await hydrateTraktItem(item.id);
+    await hydrateTraktItem(item.id);
+
+    const details = parseDetailsJson(
+      getDb().select().from(schema.mediaItems).all().find((row) => row.id === item.id)?.detailsJson,
+    );
+    expect(details?.peoplePrincipalAt).toBeTruthy();
+    expect(details?.crew).toEqual([{ name: "Sheila Waldron", role: "Script Supervisor" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

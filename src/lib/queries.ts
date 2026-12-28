@@ -1,7 +1,12 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { MediaType } from "../db/schema";
-import { aggregateDashboard, type DashboardStats } from "./dashboard";
+import {
+  aggregateDashboard,
+  isInProgressStatus,
+  previewActiveItems,
+  type DashboardStats,
+} from "./dashboard";
 import { detailsFromSourceRaw, emptyDetails, mergeDetails, parseDetailsJson } from "./details";
 
 export type LibraryCard = {
@@ -96,9 +101,18 @@ export function lastSyncedAt(): string | null {
   return run?.finishedAt ?? null;
 }
 
+function activityStamp(
+  item: { id: number; startedAt: string | null; addedAt: string | null; updatedAt: string; detailsJson: string | null },
+  lastPlayedAt: string | null,
+): string {
+  const details = parseDetailsJson(item.detailsJson);
+  return details?.lastWatchedAt ?? lastPlayedAt ?? item.startedAt ?? item.addedAt ?? item.updatedAt;
+}
+
 export function getDashboard(): {
   counts: Record<MediaType, number>;
   active: LibraryCard[];
+  activeTotal: number;
   recent: LibraryCard[];
   hours: number;
   completed: number;
@@ -125,9 +139,24 @@ export function getDashboard(): {
     boardgame: visible.filter((item) => item.mediaType === "boardgame").length,
     theater: visible.filter((item) => item.mediaType === "theater").length,
   };
-  const active = listLibrary(["game", "book", "movie", "show", "boardgame", "theater"]).filter((item) =>
-    ["playing", "watching", "reading"].includes(item.status),
-  );
+  const lastPlayedByItem = new Map<number, string>();
+  for (const row of db.select().from(schema.achievementSummaries).all()) {
+    if (row.mediaItemId == null || !row.lastPlayedAt) continue;
+    const current = lastPlayedByItem.get(row.mediaItemId);
+    if (!current || row.lastPlayedAt > current) lastPlayedByItem.set(row.mediaItemId, row.lastPlayedAt);
+  }
+  const visibleById = new Map(visible.map((item) => [item.id, item]));
+  const activeAll = listLibrary(["game", "book", "movie", "show", "boardgame", "theater"])
+    .filter((item) => isInProgressStatus(item.status))
+    .sort((left, right) => {
+      const leftItem = visibleById.get(left.id);
+      const rightItem = visibleById.get(right.id);
+      const leftStamp = leftItem ? activityStamp(leftItem, lastPlayedByItem.get(left.id) ?? null) : "";
+      const rightStamp = rightItem ? activityStamp(rightItem, lastPlayedByItem.get(right.id) ?? null) : "";
+      return rightStamp.localeCompare(leftStamp);
+    });
+  const active = previewActiveItems(activeAll);
+  const activeTotal = activeAll.length;
   const recent = listLibrary(["game", "book", "movie", "show", "boardgame", "theater"])
     .filter((item) => item.status === "completed")
     .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""))
@@ -145,7 +174,17 @@ export function getDashboard(): {
       detailsJson: item.detailsJson,
     })),
   );
-  return { counts, active, recent, hours, completed, total: visible.length, lastSynced: lastSyncedAt(), stats };
+  return {
+    counts,
+    active,
+    activeTotal,
+    recent,
+    hours,
+    completed,
+    total: visible.length,
+    lastSynced: lastSyncedAt(),
+    stats,
+  };
 }
 
 export function latestSyncAt(sources: string[]): string | null {

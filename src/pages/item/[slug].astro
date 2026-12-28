@@ -5,12 +5,14 @@ import {
   countryName,
   formatCommunityRating,
   formatMinutes,
+  formatDay,
   formatVotes,
   languageName,
   sourceLabel,
   statusLabel,
   typeLabel,
 } from "../../lib/labels";
+import { principalCrew } from "../../lib/details";
 import { titleCaseLabel } from "../../lib/text";
 import { hydrateTraktItem } from "../../lib/trakt-hydrate";
 import type { MediaType } from "../../db/schema";
@@ -77,20 +79,20 @@ addFact("Runtime", formatMinutes(details?.runtimeMinutes));
 addFact("Network", details?.network);
 addFact("Air status", titleCaseLabel(details?.airStatus));
 addFact("Certification", details?.certification);
-addFact("Released", details?.releaseDate);
+addFact("Released", formatDay(details?.releaseDate));
 addFact("Country", countryName(details?.country));
 addFact("Language", languageName(details?.language));
 addFact("Community rating", formatCommunityRating(details?.communityRating));
 addFact("Votes", formatVotes(details?.votes));
 addFact("Plays", positive(details?.plays ?? details?.playCount));
-addFact("Last watched", details?.lastWatchedAt);
+addFact("Last watched", formatDay(details?.lastWatchedAt));
 addFact("Episodes watched", details?.watchedEpisodes);
 addFact("Episodes aired", details?.airedEpisodes);
 addFact("Episodes left", details?.remainingEpisodes);
 addFact("Platform", details?.platform ?? sources[0]?.platform);
 addFact("Storefront", details?.storefront ?? sources[0]?.storefront);
 addFact("Game type", titleCaseLabel(details?.gameType));
-addFact("Started", item.startedAt);
+addFact("Started", formatDay(item.startedAt));
 addFact("Main story", formatMinutes(details?.playtimeMainMinutes));
 addFact("Main + extras", formatMinutes(details?.playtimeExtrasMinutes));
 addFact("Completionist", formatMinutes(details?.playtimeCompletionistMinutes));
@@ -106,9 +108,9 @@ addFact("ISBN", details?.isbn);
 addFact("Pages", details?.pages);
 addFact("Published", details?.yearPublished);
 addFact("Original year", details?.originalYear);
-addFact("Date read", details?.dateRead);
+addFact("Date read", formatDay(details?.dateRead));
 if (item.primarySource !== "trakt") {
-  addFact("Date added", details?.dateAdded ?? item.addedAt);
+  addFact("Date added", formatDay(details?.dateAdded ?? item.addedAt));
 }
 addFact("Shelves", details?.bookshelves);
 addFact("Read count", positive(details?.readCount));
@@ -121,10 +123,11 @@ addFact("Weight", details?.weight);
 if (rating == null) addFact("Your rating", details?.userRating);
 addFact("Awards", details?.earnedAwards != null && details?.totalAwards != null ? `${details.earnedAwards}/${details.totalAwards}` : null);
 addFact("Achievement", details?.achievementPercent != null ? `${details.achievementPercent}%` : null);
-addFact("Last played", details?.lastPlayedAt);
+addFact("Last played", formatDay(details?.lastPlayedAt));
 
 const seasons = (details?.seasons ?? []).filter((season) => season.number !== 0);
 const specials = (details?.seasons ?? []).find((season) => season.number === 0);
+const crew = principalCrew(details?.crew ?? []);
 const hasLocalNotes = Boolean(extension?.customNotes || tags.length > 0 || extension?.customWatchedDate);
 const reviewLabel = item.primarySource === "hltb" ? "Review" : null;
 ---
@@ -246,13 +249,13 @@ const reviewLabel = item.primarySource === "hltb" ? "Review" : null;
       }
 
       {
-        details?.crew && details.crew.length > 0 ? (
+        crew.length > 0 ? (
           <section>
             <div class="section-head">
               <h2>Crew</h2>
             </div>
             <ul class="credit-list">
-              {details.crew.map((person) => (
+              {crew.map((person) => (
                 <li>
                   <strong>{person.name}</strong>
                   {person.role ? <span class="meta"> · {person.role}</span> : null}
@@ -272,7 +275,7 @@ const reviewLabel = item.primarySource === "hltb" ? "Review" : null;
             <ul class="credit-list">
               {details.playLog.map((play) => (
                 <li class="mono">
-                  {play.date ?? "Undated"} · {play.quantity}
+                  {formatDay(play.date) ?? "Undated"} · {play.quantity}
                 </li>
               ))}
             </ul>
@@ -343,7 +346,7 @@ const reviewLabel = item.primarySource === "hltb" ? "Review" : null;
                 </div>
               ) : null
             }
-            {extension?.customWatchedDate ? <p class="meta">Custom date {extension.customWatchedDate}</p> : null}
+            {extension?.customWatchedDate ? <p class="meta">Custom date {formatDay(extension.customWatchedDate)}</p> : null}
           </section>
         ) : null
       }

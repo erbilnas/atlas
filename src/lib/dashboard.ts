@@ -36,6 +36,17 @@ export type DashboardStats = {
 
 const CATEGORY_ORDER: MediaType[] = ["game", "movie", "show", "book", "boardgame", "theater"];
 const STATUS_ORDER = ["playing", "watching", "reading", "completed", "backlog", "watchlist", "retired"];
+export const ACTIVE_PREVIEW_LIMIT = 16;
+export const IN_PROGRESS_STATUSES = ["playing", "watching", "reading"] as const;
+
+export function isInProgressStatus(status: string): boolean {
+  return (IN_PROGRESS_STATUSES as readonly string[]).includes(status);
+}
+
+export function previewActiveItems<T>(items: T[], limit = ACTIVE_PREVIEW_LIMIT): T[] {
+  return items.slice(0, limit);
+}
+
 const RATING_BUCKETS = [
   { label: "90–100", min: 90 },
   { label: "80–89", min: 80 },

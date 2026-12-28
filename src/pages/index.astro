@@ -17,6 +17,17 @@ const ledger = [
 const lastSynced = formatStamp(dash.lastSynced) ?? "never";
 const playtime = formatMinutes(dash.stats.playtimeMinutes);
 const watchTime = formatMinutes(dash.stats.watchMinutes);
+const activeMoreLinks = [
+  dash.stats.statuses.some((row) => row.status === "watching")
+    ? { href: "/tv?status=watching", label: "TV shows in progress" }
+    : null,
+  dash.stats.statuses.some((row) => row.status === "playing")
+    ? { href: "/games?status=playing", label: "Games playing" }
+    : null,
+  dash.stats.statuses.some((row) => row.status === "reading")
+    ? { href: "/books?status=reading", label: "Books reading" }
+    : null,
+].filter((link): link is { href: string; label: string } => Boolean(link));
 ---
 
 <Base title="Overview" current="/">
@@ -123,23 +134,38 @@ const watchTime = formatMinutes(dash.stats.watchMinutes);
   <section>
     <div class="section-head">
       <h2>In progress</h2>
-      <span class="mono meta">{String(dash.active.length).padStart(2, "0")}</span>
+      <span class="mono meta">{String(dash.activeTotal).padStart(2, "0")}</span>
     </div>
     {
       dash.active.length === 0 ? (
         <p class="meta">Nothing is marked as playing, reading, or watching yet. Run a sync from Admin.</p>
       ) : (
-        <div class="card-grid">
-          {dash.active.map((item) => (
-            <a href={`/item/${item.slug}`}>
-              <div class="cover">
-                <img src={coverUrl(item.coverImageId)} alt="" />
-              </div>
-              <strong class="card-title">{item.title}</strong>
-              <div class="meta">{statusLabel(item.status)}</div>
-            </a>
-          ))}
-        </div>
+        <>
+          <div class="card-grid">
+            {dash.active.map((item) => (
+              <a href={`/item/${item.slug}`}>
+                <div class="cover">
+                  <img src={coverUrl(item.coverImageId)} alt="" />
+                </div>
+                <strong class="card-title">{item.title}</strong>
+                <div class="meta">{statusLabel(item.status)}</div>
+              </a>
+            ))}
+          </div>
+          {
+            dash.activeTotal > dash.active.length ? (
+              <p class="meta active-more">
+                Showing {dash.active.length} of {dash.activeTotal}.
+                {activeMoreLinks.map((link, index) => (
+                  <>
+                    {index === 0 ? " " : " · "}
+                    <a href={link.href}>{link.label}</a>
+                  </>
+                ))}
+              </p>
+            ) : null
+          }
+        </>
       )
     }
   </section>
