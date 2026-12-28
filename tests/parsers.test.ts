@@ -82,6 +82,20 @@ describe("source parsers", () => {
     expect(match).toEqual({ mediaItemId: 7, confidence: 100 });
   });
 
+  it("does not match Vice City achievements onto Grand Theft Auto VI", () => {
+    const games = [
+      { id: 1, title: "Grand Theft Auto", normalizedTitle: "grand theft auto" },
+      { id: 6, title: "Grand Theft Auto VI", normalizedTitle: "grand theft auto vi" },
+      { id: 5, title: "Grand Theft Auto V", normalizedTitle: "grand theft auto v" },
+      { id: 9, title: "Grand Theft Auto: Vice City", normalizedTitle: "grand theft auto vice city" },
+    ];
+    expect(findGameMatch("Grand Theft Auto: Vice City – The Definitive Edition", games)).toEqual({
+      mediaItemId: 9,
+      confidence: 90,
+    });
+    expect(findGameMatch("Grand Theft Auto VI", games)).toEqual({ mediaItemId: 6, confidence: 100 });
+  });
+
   it("keeps cheerio selectors working through the domutils compat shim", () => {
     const require = createRequire(import.meta.url);
     const { isTag } = require("domutils") as { isTag: (node: { type?: string }) => boolean };
