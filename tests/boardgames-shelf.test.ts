@@ -30,6 +30,8 @@ describe("board games empty shelf", () => {
     expect(BOARDGAMES_EMPTY_META).toBe("In development");
     expect(page).toContain("Board games played and owned");
     expect(page).toContain("BoardGameGeek");
+    expect(page).toContain('label: "Wishlist", status: "watchlist"');
+    expect(page).toContain("PoweredByBgg");
     expect(page).not.toMatch(/[–—]/);
     for (const phrase of FORBIDDEN) {
       expect(page).not.toContain(phrase);

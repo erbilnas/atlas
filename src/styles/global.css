@@ -948,6 +948,34 @@ textarea {
   color: var(--accent-text);
 }
 
+.bgg-credit {
+  display: grid;
+  gap: 0.55rem;
+  justify-items: start;
+  margin-top: 1.75rem;
+  padding-top: 1.15rem;
+  border-top: 1px solid var(--rule);
+}
+
+.bgg-credit img {
+  display: block;
+  width: 150px;
+  height: auto;
+}
+
+.bgg-credit p {
+  margin: 0;
+  max-width: 28rem;
+  color: var(--ink-muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.item-aside .bgg-credit {
+  margin-top: 0.2rem;
+  padding-top: 0.85rem;
+}
+
 .item-review {
   margin-top: 0.35rem;
 }
@@ -1189,7 +1217,7 @@ textarea {
 
 .shelf-soon-facts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
