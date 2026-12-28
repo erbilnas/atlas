@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildShowProgress,
-  mergeWatchedProgress,
   overlaySeasonCatalog,
   tvShowWatchStatus,
   watchedRegularEpisodeCount,
@@ -48,28 +47,6 @@ describe("TV show progress", () => {
     expect(progress.watchedEpisodes).toBe(3);
     expect(progress.remainingEpisodes).toBe(5);
     expect(progress.seasons).toHaveLength(2);
-  });
-
-  it("merges watched-progress payloads including unwatched episodes", () => {
-    const bulk = buildShowProgress([{ number: 1, episodes: [{ number: 1 }] }], 2);
-    const merged = mergeWatchedProgress(bulk, {
-      aired: 2,
-      completed: 1,
-      seasons: [
-        {
-          number: 1,
-          aired: 2,
-          completed: 1,
-          episodes: [
-            { number: 1, completed: true, title: "Pilot" },
-            { number: 2, completed: false, title: "Next" },
-          ],
-        },
-      ],
-    });
-    expect(merged.remainingEpisodes).toBe(1);
-    expect(merged.seasons[0]?.episodes[1]?.watched).toBe(false);
-    expect(merged.seasons[0]?.episodes[0]?.title).toBe("Pilot");
   });
 
   it("overlays watched numbers onto season catalogs and skips empty or unaired seasons", () => {

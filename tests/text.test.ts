@@ -12,6 +12,12 @@ describe("plainText", () => {
   it("does not turn a double-encoded ampersand into a tag delimiter", () => {
     expect(plainText("A &amp;lt; B")).toBe("A &lt; B");
   });
+
+  it("leaves out-of-range numeric entities unchanged", () => {
+    expect(plainText("Too big &#1114112;")).toBe("Too big &#1114112;");
+    expect(plainText("Too big &#x110000;")).toBe("Too big &#x110000;");
+    expect(plainText("Smile &#128512;")).toBe("Smile 😀");
+  });
 });
 
 describe("titleCaseLabel", () => {

@@ -21,7 +21,11 @@ if (!detail) {
   return Astro.redirect("/");
 }
 if (detail.item.primarySource === "trakt" || detail.sources.some((source) => source.source === "trakt")) {
-  await hydrateTraktItem(detail.item.id);
+  try {
+    await hydrateTraktItem(detail.item.id);
+  } catch {
+    // Hydration failures must not take down the item page.
+  }
   detail = getItemBySlug(slug) ?? detail;
 }
 const { item, sources, achievements, extension, details } = detail;

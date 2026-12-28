@@ -35,9 +35,9 @@ export type MediaDetails = {
   cast: PersonCredit[];
   crew: PersonCredit[];
   peopleFetchedAt: string | null;
-  progressFetchedAt: string | null;
   seasonsFetchedAt: string | null;
   lastUpdatedAt: string | null;
+  bulkAiredEpisodes: number | null;
   peopleMissing: boolean;
   seasonsMissing: boolean;
   platform: string | null;
@@ -109,9 +109,9 @@ export function emptyDetails(): MediaDetails {
     cast: [],
     crew: [],
     peopleFetchedAt: null,
-    progressFetchedAt: null,
     seasonsFetchedAt: null,
     lastUpdatedAt: null,
+    bulkAiredEpisodes: null,
     peopleMissing: false,
     seasonsMissing: false,
     platform: null,
@@ -271,9 +271,9 @@ export function normalizeDetails(input: Record<string, unknown>): MediaDetails {
     cast: people(input.cast),
     crew: people(input.crew),
     peopleFetchedAt: stringOrNull(input.peopleFetchedAt),
-    progressFetchedAt: stringOrNull(input.progressFetchedAt),
     seasonsFetchedAt: stringOrNull(input.seasonsFetchedAt),
     lastUpdatedAt: stringOrNull(input.lastUpdatedAt),
+    bulkAiredEpisodes: numberOrNull(input.bulkAiredEpisodes),
     peopleMissing: input.peopleMissing === true,
     seasonsMissing: input.seasonsMissing === true,
     platform: stringOrNull(input.platform),
@@ -363,6 +363,7 @@ function mergeDefined(base: MediaDetails, patch: Partial<MediaDetails>): MediaDe
   for (const key of Object.keys(patch) as Array<keyof MediaDetails>) {
     const value = patch[key];
     if (value == null) continue;
+    if (value === false) continue;
     if (Array.isArray(value) && value.length === 0) continue;
     Object.assign(next, { [key]: value });
   }
@@ -533,7 +534,7 @@ function detailsFromTraktRaw(record: Record<string, unknown>): MediaDetails | nu
   const watchedEpisodes = seasons
     .filter((season) => season.number !== 0)
     .reduce((sum, season) => sum + season.watched, 0);
-  const aired = numberOrNull(media.aired_episodes) ?? numberOrNull(record.episodeCount);
+  const aired = numberOrNull(media.aired_episodes);
   return compactDetails({
     ...emptyDetails(),
     overview: stringOrNull(media.overview),
@@ -552,6 +553,7 @@ function detailsFromTraktRaw(record: Record<string, unknown>): MediaDetails | nu
     lastWatchedAt: stringOrNull(item.last_watched_at),
     lastUpdatedAt: stringOrNull(item.last_updated_at) ?? stringOrNull(media.updated_at),
     airedEpisodes: aired,
+    bulkAiredEpisodes: aired,
     watchedEpisodes: watchedEpisodes || numberOrNull(record.episodeCount),
     remainingEpisodes: aired != null && watchedEpisodes ? Math.max(aired - watchedEpisodes, 0) : null,
     seasons,

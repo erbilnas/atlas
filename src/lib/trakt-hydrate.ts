@@ -3,6 +3,7 @@ import { getDb, schema } from "../db";
 import { config } from "./config";
 import {
   compactDetails,
+  detailsFromSourceRaw,
   emptyDetails,
   mergeDetails,
   parseDetailsJson,
@@ -13,6 +14,7 @@ import {
 import { getValidTraktAccessToken } from "./oauth-tokens";
 import { plainText } from "./text";
 import {
+  hasWatchedEpisodeData,
   overlaySeasonCatalog,
   tvShowWatchStatus,
   type SeasonProgress,
@@ -106,120 +108,181 @@ async function traktGet(url: string, accessToken: string | null): Promise<{ stat
   }
 }
 
-function watchedSeasons(details: MediaDetails | null): SeasonProgress[] {
-  return details?.seasons ?? [];
-}
+type HydrationState = {
+  item: typeof schema.mediaItems.$inferSelect;
+  source: typeof schema.sourceRecords.$inferSelect;
+  details: MediaDetails;
+  rawDetails: MediaDetails | null;
+  watchedSeasons: SeasonProgress[];
+};
 
-async function hydrateNow(mediaItemId: number): Promise<void> {
-  if (!config.traktClientId()) return;
+function readHydrationState(mediaItemId: number): HydrationState | null {
   const db = getDb();
   const item = db.select().from(schema.mediaItems).where(eq(schema.mediaItems.id, mediaItemId)).get();
-  if (!item || (item.mediaType !== "movie" && item.mediaType !== "show")) return;
+  if (!item || (item.mediaType !== "movie" && item.mediaType !== "show")) return null;
   const source = db
     .select()
     .from(schema.sourceRecords)
     .where(and(eq(schema.sourceRecords.mediaItemId, mediaItemId), eq(schema.sourceRecords.source, "trakt")))
     .get();
-  if (!source) return;
+  if (!source) return null;
+  const rawDetails = detailsFromSourceRaw("trakt", source.rawJson);
+  const stored = parseDetailsJson(item.detailsJson);
+  const details = mergeDetails(rawDetails, stored) ?? stored ?? rawDetails ?? emptyDetails();
+  return {
+    item,
+    source,
+    details,
+    rawDetails,
+    watchedSeasons: rawDetails?.seasons ?? [],
+  };
+}
 
-  let details = parseDetailsJson(item.detailsJson) ?? emptyDetails();
-  if (!needsPeople(details) && !needsSeasons(item.mediaType, details)) return;
+function persistHydration(
+  mediaItemId: number,
+  patch: MediaDetails,
+  catalog: TraktSeasonCatalog[] | null,
+): void {
+  const latest = readHydrationState(mediaItemId);
+  if (!latest) return;
+  const db = getDb();
+  let details = mergeDetails(latest.details, patch) ?? latest.details;
+  details = compactDetails({
+    ...details,
+    peopleMissing: latest.details.peopleMissing || details.peopleMissing,
+    seasonsMissing: latest.details.seasonsMissing || details.seasonsMissing,
+  });
 
-  const accessToken = await getValidTraktAccessToken();
-  const id = source.externalId.split(":")[1];
-  if (!id) return;
-  const kind = item.mediaType === "show" ? "shows" : "movies";
-  const slugOrId = (() => {
-    try {
-      const raw = source.rawJson ? (JSON.parse(source.rawJson) as { item?: { movie?: { ids?: { slug?: string } }; show?: { ids?: { slug?: string } } } }) : null;
-      return raw?.item?.movie?.ids?.slug ?? raw?.item?.show?.ids?.slug ?? id;
-    } catch {
-      return id;
-    }
-  })();
-
-  if (needsPeople(details)) {
-    const people = await traktGet(`https://api.trakt.tv/${kind}/${slugOrId}/people`, accessToken);
-    if (people.status === 404) {
-      details = mergeDetails(details, compactDetails({ ...emptyDetails(), peopleMissing: true })) ?? details;
-    } else if (people.status === 200) {
-      const credits = peopleFromPayload(people.body);
-      details =
-        mergeDetails(
-          details,
-          compactDetails({
-            ...emptyDetails(),
-            cast: credits.cast,
-            crew: credits.crew,
-            peopleFetchedAt: new Date().toISOString(),
-          }),
-        ) ?? details;
-    }
-  }
-
-  if (needsSeasons(item.mediaType, details)) {
-    const seasons = await traktGet(
-      `https://api.trakt.tv/shows/${slugOrId}/seasons?extended=full,episodes`,
-      accessToken,
-    );
-    if (seasons.status === 404) {
-      details = mergeDetails(details, compactDetails({ ...emptyDetails(), seasonsMissing: true })) ?? details;
-    } else if (seasons.status === 200 && Array.isArray(seasons.body)) {
-      const progress = overlaySeasonCatalog(watchedSeasons(details), seasons.body as TraktSeasonCatalog[]);
-      const status = tvShowWatchStatus({
+  let nextStatus = latest.item.status;
+  let nextCompletedAt = latest.item.completedAt;
+  if (catalog) {
+    const progress = overlaySeasonCatalog(latest.watchedSeasons, catalog);
+    details =
+      mergeDetails(
+        details,
+        compactDetails({
+          ...emptyDetails(),
+          airedEpisodes: progress.airedEpisodes,
+          watchedEpisodes: progress.watchedEpisodes,
+          remainingEpisodes: progress.remainingEpisodes,
+          seasons: progress.seasons,
+          seasonsFetchedAt: new Date().toISOString(),
+        }),
+      ) ?? details;
+    if (hasWatchedEpisodeData(latest.watchedSeasons)) {
+      nextStatus = tvShowWatchStatus({
         airedEpisodes: progress.airedEpisodes,
         watchedRegular: progress.watchedEpisodes,
         hasProgress: true,
       });
-      details =
-        mergeDetails(
-          details,
-          compactDetails({
-            ...emptyDetails(),
-            airedEpisodes: progress.airedEpisodes,
-            watchedEpisodes: progress.watchedEpisodes,
-            remainingEpisodes: progress.remainingEpisodes,
-            seasons: progress.seasons,
-            seasonsFetchedAt: new Date().toISOString(),
-          }),
-        ) ?? details;
-      db.update(schema.mediaItems)
-        .set({
-          status,
-          completedAt: status === "completed" ? details.lastWatchedAt ?? item.completedAt : null,
-          detailsJson: serializeDetails(details),
-          updatedAt: new Date().toISOString(),
-        })
-        .where(eq(schema.mediaItems.id, mediaItemId))
-        .run();
-      db.update(schema.sourceRecords)
-        .set({ status })
-        .where(eq(schema.sourceRecords.id, source.id))
-        .run();
-      return;
+      nextCompletedAt = nextStatus === "completed" ? details.lastWatchedAt ?? latest.item.completedAt : null;
     }
   }
 
   db.update(schema.mediaItems)
     .set({
+      status: nextStatus,
+      completedAt: nextCompletedAt,
       detailsJson: serializeDetails(details),
       updatedAt: new Date().toISOString(),
     })
     .where(eq(schema.mediaItems.id, mediaItemId))
     .run();
+  if (nextStatus !== latest.item.status) {
+    db.update(schema.sourceRecords)
+      .set({ status: nextStatus })
+      .where(eq(schema.sourceRecords.id, latest.source.id))
+      .run();
+  }
+}
+
+async function hydrateNow(mediaItemId: number): Promise<void> {
+  try {
+    if (!config.traktClientId()) return;
+    const start = readHydrationState(mediaItemId);
+    if (!start) return;
+    if (!needsPeople(start.details) && !needsSeasons(start.item.mediaType, start.details)) return;
+
+    const accessToken = await getValidTraktAccessToken();
+    const id = start.source.externalId.split(":")[1];
+    if (!id) return;
+    const kind = start.item.mediaType === "show" ? "shows" : "movies";
+    const slugOrId = (() => {
+      try {
+        const raw = start.source.rawJson
+          ? (JSON.parse(start.source.rawJson) as {
+              item?: { movie?: { ids?: { slug?: string } }; show?: { ids?: { slug?: string } } };
+            })
+          : null;
+        return raw?.item?.movie?.ids?.slug ?? raw?.item?.show?.ids?.slug ?? id;
+      } catch {
+        return id;
+      }
+    })();
+
+    let patch = emptyDetails();
+    let catalog: TraktSeasonCatalog[] | null = null;
+
+    if (needsPeople(start.details)) {
+      const people = await traktGet(`https://api.trakt.tv/${kind}/${slugOrId}/people`, accessToken);
+      if (people.status === 404) {
+        patch = compactDetails({ ...patch, peopleMissing: true });
+      } else if (people.status === 200) {
+        const credits = peopleFromPayload(people.body);
+        patch = compactDetails({
+          ...patch,
+          cast: credits.cast,
+          crew: credits.crew,
+          peopleFetchedAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (needsSeasons(start.item.mediaType, start.details)) {
+      const seasons = await traktGet(
+        `https://api.trakt.tv/shows/${slugOrId}/seasons?extended=full,episodes`,
+        accessToken,
+      );
+      if (seasons.status === 404) {
+        patch = compactDetails({ ...patch, seasonsMissing: true });
+      } else if (seasons.status === 200 && Array.isArray(seasons.body)) {
+        catalog = seasons.body as TraktSeasonCatalog[];
+      }
+    }
+
+    persistHydration(mediaItemId, patch, catalog);
+  } catch {
+    // Item pages must still render if token refresh or the write path fails.
+  }
 }
 
 export async function hydrateTraktItem(mediaItemId: number): Promise<void> {
-  const existing = inFlight.get(mediaItemId);
-  if (existing) {
-    await existing;
-    return;
+  try {
+    const existing = inFlight.get(mediaItemId);
+    if (existing) {
+      await existing;
+      return;
+    }
+    const work = hydrateNow(mediaItemId)
+      .catch(() => undefined)
+      .finally(() => {
+        inFlight.delete(mediaItemId);
+      });
+    inFlight.set(mediaItemId, work);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        work,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, PAGE_WAIT_MS);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } catch {
+    // Keep the item page available even if hydration rejects after the wait.
   }
-  const work = hydrateNow(mediaItemId).finally(() => {
-    inFlight.delete(mediaItemId);
-  });
-  inFlight.set(mediaItemId, work);
-  await Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, PAGE_WAIT_MS))]);
 }
 
 export async function backfillTraktDetails(budget = BACKFILL_BUDGET): Promise<number> {

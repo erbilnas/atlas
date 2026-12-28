@@ -6,16 +6,23 @@ const NAMED_ENTITIES: Record<string, string> = {
   gt: ">",
 };
 
+function decodeCodePoint(code: number, fallback: string): string {
+  if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return fallback;
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return fallback;
+  }
+}
+
 function decodeEntities(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|nbsp|amp|quot|lt|gt);/gi, (match, entity: string) => {
     const key = entity.toLowerCase();
     if (key.startsWith("#x")) {
-      const code = Number.parseInt(key.slice(2), 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+      return decodeCodePoint(Number.parseInt(key.slice(2), 16), match);
     }
     if (key.startsWith("#")) {
-      const code = Number.parseInt(key.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+      return decodeCodePoint(Number.parseInt(key.slice(1), 10), match);
     }
     return NAMED_ENTITIES[key] ?? match;
   });

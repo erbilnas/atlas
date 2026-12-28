@@ -73,55 +73,6 @@ export function buildShowProgress(
   };
 }
 
-export function mergeWatchedProgress(
-  bulk: ShowProgress,
-  remote: {
-    aired?: number;
-    completed?: number;
-    seasons?: Array<{
-      number: number;
-      aired?: number;
-      completed?: number;
-      episodes?: Array<{ number: number; completed?: boolean; title?: string }>;
-    }>;
-  },
-): ShowProgress {
-  const seasons: SeasonProgress[] = (remote.seasons ?? [])
-    .slice()
-    .sort((a, b) => a.number - b.number)
-    .map((season) => {
-      const episodes = (season.episodes ?? [])
-        .map((episode) => ({
-          number: episode.number,
-          watched: Boolean(episode.completed),
-          title: episode.title ?? null,
-        }))
-        .sort((a, b) => a.number - b.number);
-      return {
-        number: season.number,
-        watched: season.completed ?? episodes.filter((episode) => episode.watched).length,
-        aired: season.aired ?? (episodes.length || null),
-        episodes,
-      };
-    });
-
-  const airedEpisodes = remote.aired ?? bulk.airedEpisodes;
-  const watchedEpisodes =
-    remote.completed ??
-    seasons
-      .filter((season) => !isSpecialSeason(season.number))
-      .reduce((sum, season) => sum + season.watched, 0);
-  const remainingEpisodes =
-    airedEpisodes != null && airedEpisodes >= 0 ? Math.max(airedEpisodes - watchedEpisodes, 0) : bulk.remainingEpisodes;
-
-  return {
-    airedEpisodes,
-    watchedEpisodes,
-    remainingEpisodes,
-    seasons: seasons.length > 0 ? seasons : bulk.seasons,
-  };
-}
-
 export type TraktSeasonCatalog = {
   number: number;
   episode_count?: number;
@@ -189,24 +140,24 @@ export function overlaySeasonCatalog(
   };
 }
 
-export function overlayWatchedFlags(catalog: SeasonProgress[], watched: SeasonProgress[]): SeasonProgress[] {
-  const keys = new Set<string>();
-  for (const season of watched) {
+export function carrySeasonTitles(watched: SeasonProgress[], catalog: SeasonProgress[]): SeasonProgress[] {
+  const titles = new Map<string, string | null>();
+  for (const season of catalog) {
     for (const episode of season.episodes) {
-      if (episode.watched) keys.add(`${season.number}:${episode.number}`);
+      titles.set(`${season.number}:${episode.number}`, episode.title);
     }
   }
-  return catalog.map((season) => {
-    const episodes = season.episodes.map((episode) => ({
+  return watched.map((season) => ({
+    ...season,
+    episodes: season.episodes.map((episode) => ({
       ...episode,
-      watched: keys.has(`${season.number}:${episode.number}`),
-    }));
-    return {
-      ...season,
-      episodes,
-      watched: episodes.filter((episode) => episode.watched).length,
-    };
-  });
+      title: episode.title ?? titles.get(`${season.number}:${episode.number}`) ?? null,
+    })),
+  }));
+}
+
+export function hasWatchedEpisodeData(seasons: SeasonProgress[] | undefined): boolean {
+  return Boolean(seasons?.some((season) => season.episodes.some((episode) => episode.watched)));
 }
 
 export function tvShowWatchStatus(input: {

@@ -10,7 +10,8 @@ import { plainText } from "../text";
 import { backfillTraktDetails } from "../trakt-hydrate";
 import {
   buildShowProgress,
-  overlayWatchedFlags,
+  carrySeasonTitles,
+  hasWatchedEpisodeData,
   tvShowWatchStatus,
   type TraktWatchedSeason,
 } from "../tv-progress";
@@ -251,6 +252,7 @@ export function parseWatchedShows(rows: WatchedShow[]): ParsedTraktItem[] {
           lastWatchedAt: parseDate(row.last_watched_at),
           lastUpdatedAt: parseDate(row.last_updated_at) ?? parseDate(row.show?.updated_at),
           airedEpisodes: progress.airedEpisodes,
+          bulkAiredEpisodes: progress.airedEpisodes,
           watchedEpisodes: progress.watchedEpisodes,
           remainingEpisodes: progress.remainingEpisodes,
           seasons: progress.seasons,
@@ -338,7 +340,11 @@ function showChanged(stored: MediaDetails, bulk: MediaDetails | null): boolean {
   if (!bulk) return false;
   if (bulk.lastWatchedAt && stored.lastWatchedAt && bulk.lastWatchedAt !== stored.lastWatchedAt) return true;
   if (bulk.lastUpdatedAt && stored.lastUpdatedAt && bulk.lastUpdatedAt !== stored.lastUpdatedAt) return true;
-  if (bulk.airedEpisodes != null && stored.airedEpisodes != null && bulk.airedEpisodes !== stored.airedEpisodes) {
+  if (
+    bulk.airedEpisodes != null &&
+    stored.bulkAiredEpisodes != null &&
+    bulk.airedEpisodes !== stored.bulkAiredEpisodes
+  ) {
     return true;
   }
   return false;
@@ -358,41 +364,41 @@ export function mergeTraktSyncDetails(stored: MediaDetails | null, bulk: MediaDe
       watchedEpisodes: stored.watchedEpisodes ?? merged.watchedEpisodes,
       remainingEpisodes: stored.remainingEpisodes ?? merged.remainingEpisodes,
       seasonsFetchedAt: stored.seasonsFetchedAt,
-      progressFetchedAt: stored.progressFetchedAt,
       peopleFetchedAt: stored.peopleFetchedAt ?? merged.peopleFetchedAt,
       peopleMissing: stored.peopleMissing,
       seasonsMissing: stored.seasonsMissing,
-      cast: stored.cast.length > 0 ? stored.cast : merged.cast,
-      crew: stored.crew.length > 0 ? stored.crew : merged.crew,
-    });
-  }
-  if (changed && stored.seasonsFetchedAt && stored.seasons.some((season) => season.episodes.some((episode) => episode.title))) {
-    const seasons = overlayWatchedFlags(stored.seasons, bulk.seasons);
-    const watchedEpisodes = seasons
-      .filter((season) => season.number !== 0)
-      .reduce((sum, season) => sum + season.watched, 0);
-    const airedEpisodes = stored.airedEpisodes ?? bulk.airedEpisodes;
-    return compactDetails({
-      ...merged,
-      seasons,
-      watchedEpisodes,
-      remainingEpisodes: airedEpisodes != null ? Math.max(airedEpisodes - watchedEpisodes, 0) : merged.remainingEpisodes,
-      seasonsFetchedAt: null,
-      seasonsMissing: false,
-      peopleFetchedAt: stored.peopleFetchedAt ?? merged.peopleFetchedAt,
-      peopleMissing: stored.peopleMissing,
+      bulkAiredEpisodes: bulk.airedEpisodes ?? stored.bulkAiredEpisodes,
       cast: stored.cast.length > 0 ? stored.cast : merged.cast,
       crew: stored.crew.length > 0 ? stored.crew : merged.crew,
     });
   }
   if (changed) {
+    const seasons = carrySeasonTitles(bulk.seasons, stored.seasons);
+    const watchedEpisodes = seasons
+      .filter((season) => season.number !== 0)
+      .reduce((sum, season) => sum + season.watched, 0);
     return compactDetails({
       ...merged,
+      seasons,
+      watchedEpisodes,
+      remainingEpisodes:
+        bulk.airedEpisodes != null ? Math.max(bulk.airedEpisodes - watchedEpisodes, 0) : merged.remainingEpisodes,
+      airedEpisodes: bulk.airedEpisodes ?? merged.airedEpisodes,
+      bulkAiredEpisodes: bulk.airedEpisodes ?? stored.bulkAiredEpisodes,
       seasonsFetchedAt: null,
       seasonsMissing: false,
+      peopleFetchedAt: stored.peopleFetchedAt ?? merged.peopleFetchedAt,
+      peopleMissing: stored.peopleMissing,
+      cast: stored.cast.length > 0 ? stored.cast : merged.cast,
+      crew: stored.crew.length > 0 ? stored.crew : merged.crew,
     });
   }
-  return merged;
+  return compactDetails({
+    ...merged,
+    peopleMissing: stored.peopleMissing || merged.peopleMissing,
+    seasonsMissing: stored.seasonsMissing || merged.seasonsMissing,
+    bulkAiredEpisodes: bulk.airedEpisodes ?? stored.bulkAiredEpisodes,
+  });
 }
 
 export async function syncTrakt(): Promise<{ processed: number; upserted: number; skipped?: boolean; message?: string }> {
@@ -469,7 +475,11 @@ export async function syncTrakt(): Promise<{ processed: number; upserted: number
     const poster = hasReadyCachedCover(item.externalId) ? null : await tmdbPoster(item.mediaType, item.tmdbId);
     const stored = storedDetails(item.externalId);
     const details = mergeTraktSyncDetails(stored, item.details);
-    if (item.mediaType === "show" && details?.seasonsFetchedAt) {
+    if (
+      item.mediaType === "show" &&
+      details?.seasonsFetchedAt &&
+      hasWatchedEpisodeData(item.details?.seasons)
+    ) {
       const nextStatus = tvShowWatchStatus({
         airedEpisodes: details.airedEpisodes,
         watchedRegular: details.watchedEpisodes ?? 0,
