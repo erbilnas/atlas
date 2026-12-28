@@ -29,6 +29,7 @@ ENV HOST=0.0.0.0
 ENV PORT=3000
 ENV ATLAS_DATA_DIR=/app/data
 COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=prod-deps /app/vendor ./vendor
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/drizzle ./drizzle
 COPY package.json ./
