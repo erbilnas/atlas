@@ -16,11 +16,6 @@ export type FactCell = {
   value: string;
 };
 
-export type FactGroup = {
-  title: string;
-  facts: FactCell[];
-};
-
 export type SourceLink = {
   source: string;
   name: string;
@@ -31,7 +26,8 @@ export type SourceLink = {
 export type ItemFacts = {
   personal: FactCell[];
   sources: SourceLink[];
-  groups: FactGroup[];
+  details: FactCell[];
+  playstyles: FactCell[];
 };
 
 export type ItemFactInput = {
@@ -93,17 +89,15 @@ function episodeValue(details: MediaDetails | null): string | null {
   return parts.join(" · ");
 }
 
-function achievementValue(details: MediaDetails | null): FactCell | null {
+export function achievementSummary(details: MediaDetails | null): string | null {
   if (!details) return null;
   const awards =
     details.earnedAwards != null && details.totalAwards != null
       ? `${details.earnedAwards}/${details.totalAwards}`
       : null;
   const percent = details.achievementPercent != null ? `${details.achievementPercent}%` : null;
-  if (awards && percent) return { label: "Achievements", value: `${awards} · ${percent}` };
-  if (awards) return { label: "Awards", value: awards };
-  if (percent) return { label: "Achievements", value: percent };
-  return null;
+  if (awards && percent) return `${awards} · ${percent}`;
+  return awards ?? percent;
 }
 
 function playersValue(details: MediaDetails | null): string | null {
@@ -112,67 +106,33 @@ function playersValue(details: MediaDetails | null): string | null {
   return present(details.maxPlayers);
 }
 
-function personalKeys(mediaType: MediaType): Set<string> {
-  switch (mediaType) {
-    case "game":
-      return new Set(["playtime", "lastPlayed", "plays"]);
-    case "movie":
-      return new Set(["lastWatched", "plays"]);
-    case "show":
-      return new Set(["lastWatched", "plays", "episodes"]);
-    case "book":
-      return new Set(["dateRead", "readCount"]);
-    case "boardgame":
-      return new Set(["plays"]);
-    case "theater":
-      return new Set(["dateAdded"]);
-    default: {
-      const exhaustive: never = mediaType;
-      return exhaustive;
-    }
-  }
+function gameTypeValue(value: string | null | undefined): string | null {
+  if (!value || value.trim().toLowerCase() === "game") return null;
+  if (value.trim().toLowerCase() === "dlc") return "DLC";
+  return titleCaseLabel(value);
 }
 
 export function buildItemFacts(input: ItemFactInput): ItemFacts {
   const details = input.details;
   const personal: FactCell[] = [];
-  const activity: FactCell[] = [];
   const catalog: FactCell[] = [];
-  const community: FactCell[] = [];
-  const playtime: FactCell[] = [];
-  const primary = personalKeys(input.mediaType);
+  const playstyles: FactCell[] = [];
 
   addFact(personal, "My rating", input.rating ?? details?.userRating);
-
-  const playtimeLabel = formatMinutes(input.playtimeMinutes);
-  const plays = positive(details?.plays ?? details?.playCount);
-  const lastWatched = formatDay(details?.lastWatchedAt);
-  const lastPlayed = formatDay(details?.lastPlayedAt);
-  const dateRead = formatDay(details?.dateRead);
-  const readCount = positive(details?.readCount);
-  const dateAdded =
-    input.primarySource !== "trakt" ? formatDay(details?.dateAdded ?? input.addedAt) : null;
-  const episodes = input.hasSeasonProgress ? null : episodeValue(details);
-
-  const place = (key: string, label: string, value: string | number | null | undefined) => {
-    addFact(primary.has(key) ? personal : activity, label, value);
-  };
-
-  place("playtime", "Playtime", playtimeLabel);
-  place("plays", "Plays", plays);
-  place("lastWatched", "Last watched", lastWatched);
-  place("lastPlayed", "Last played", lastPlayed);
-  place("dateRead", "Date read", dateRead);
-  place("readCount", "Read count", readCount);
-  place("dateAdded", "Date added", dateAdded);
-  place("episodes", "Episodes", episodes);
-  addFact(activity, "Started", formatDay(input.startedAt));
-  addFact(activity, "Shelves", details?.bookshelves);
-  addFact(activity, "Owned copies", positive(details?.ownedCopies));
-  if (!input.hasAchievementsTable) {
-    const achievements = achievementValue(details);
-    if (achievements) activity.push(achievements);
+  addFact(personal, "Playtime", formatMinutes(input.playtimeMinutes));
+  addFact(personal, "Plays", positive(details?.plays ?? details?.playCount));
+  addFact(personal, "Last watched", formatDay(details?.lastWatchedAt));
+  addFact(personal, "Last played", formatDay(details?.lastPlayedAt));
+  addFact(personal, "Date read", formatDay(details?.dateRead));
+  addFact(personal, "Read count", positive(details?.readCount));
+  if (!input.hasSeasonProgress) addFact(personal, "Episodes", episodeValue(details));
+  addFact(personal, "Started", formatDay(input.startedAt));
+  if (input.primarySource !== "trakt") {
+    addFact(personal, "Date added", formatDay(details?.dateAdded ?? input.addedAt));
   }
+  addFact(personal, "Shelves", details?.bookshelves);
+  addFact(personal, "Owned copies", positive(details?.ownedCopies));
+  if (!input.hasAchievementsTable) addFact(personal, "Achievements", achievementSummary(details));
 
   if (!details?.releaseDate) addFact(catalog, "Year", input.releaseYear);
   addFact(catalog, "Released", formatDay(details?.releaseDate));
@@ -184,7 +144,7 @@ export function buildItemFacts(input: ItemFactInput): ItemFacts {
   addFact(catalog, "Language", languageName(details?.language));
   addFact(catalog, "Platform", details?.platform ?? input.sources[0]?.platform);
   addFact(catalog, "Storefront", details?.storefront ?? input.sources[0]?.storefront);
-  addFact(catalog, "Game type", titleCaseLabel(details?.gameType));
+  addFact(catalog, "Game type", gameTypeValue(details?.gameType));
   addFact(catalog, "Authors", details?.authors ?? (input.mediaType === "book" ? input.subtitle : null));
   addFact(catalog, "Publisher", details?.publisher);
   addFact(catalog, "Binding", details?.binding);
@@ -199,25 +159,19 @@ export function buildItemFacts(input: ItemFactInput): ItemFacts {
   const bggAverage = formatCommunityRating(details?.communityAverage);
   const communityRating = formatCommunityRating(details?.communityRating);
   const duplicateBggRating = Boolean(bggAverage && communityRating && bggAverage === communityRating);
-  if (!duplicateBggRating) addFact(community, "Community rating", communityRatingValue(details));
-  if (duplicateBggRating || !communityRating) addFact(community, "Votes", formatVotes(details?.votes));
-  addFact(community, "Community score", positive(details?.communityScore));
-  addFact(community, "Community time", formatMinutes(details?.communityPlaytimeMinutes));
-  addFact(community, "Community extras", formatMinutes(details?.communityPlusMinutes));
-  addFact(community, "BGG average", bggAverage);
-  addFact(community, "BGG rank", details?.rank);
+  if (!duplicateBggRating) addFact(catalog, "Community rating", communityRatingValue(details));
+  if (duplicateBggRating || !communityRating) addFact(catalog, "Votes", formatVotes(details?.votes));
+  addFact(catalog, "Community score", positive(details?.communityScore));
+  addFact(catalog, "All playstyles avg", formatMinutes(details?.communityPlaytimeMinutes));
+  addFact(catalog, "Main + extras avg", formatMinutes(details?.communityPlusMinutes));
+  addFact(catalog, "BGG average", bggAverage);
+  addFact(catalog, "BGG rank", details?.rank);
 
-  addFact(playtime, "Main story", formatMinutes(details?.playtimeMainMinutes));
-  addFact(playtime, "Main + extras", formatMinutes(details?.playtimeExtrasMinutes));
-  addFact(playtime, "Completionist", formatMinutes(details?.playtimeCompletionistMinutes));
-  addFact(playtime, "Co-op", formatMinutes(details?.playtimeCoopMinutes));
-  addFact(playtime, "Multiplayer", formatMinutes(details?.playtimeMultiplayerMinutes));
-
-  const groups: FactGroup[] = [];
-  if (catalog.length > 0) groups.push({ title: "Details", facts: catalog });
-  if (playtime.length > 0) groups.push({ title: "Playtime", facts: playtime });
-  if (community.length > 0) groups.push({ title: "Community", facts: community });
-  if (activity.length > 0) groups.push({ title: "Activity", facts: activity });
+  addFact(playstyles, "Main story", formatMinutes(details?.playtimeMainMinutes));
+  addFact(playstyles, "Main + extras", formatMinutes(details?.playtimeExtrasMinutes));
+  addFact(playstyles, "Completionist", formatMinutes(details?.playtimeCompletionistMinutes));
+  addFact(playstyles, "Co-op invested", formatMinutes(details?.playtimeCoopMinutes));
+  addFact(playstyles, "Multiplayer invested", formatMinutes(details?.playtimeMultiplayerMinutes));
 
   return {
     personal,
@@ -227,6 +181,7 @@ export function buildItemFacts(input: ItemFactInput): ItemFacts {
       href: source.externalUrl,
       fallback: source.externalUrl ? null : source.externalId,
     })),
-    groups,
+    details: catalog,
+    playstyles,
   };
 }

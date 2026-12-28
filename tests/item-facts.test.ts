@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyDetails } from "../src/lib/details";
-import { buildItemFacts, type ItemFactInput } from "../src/lib/item-facts";
+import { achievementSummary, buildItemFacts, type ItemFactInput } from "../src/lib/item-facts";
 
 function input(overrides: Partial<ItemFactInput> = {}): ItemFactInput {
   return {
@@ -24,12 +24,8 @@ function labels(facts: { label: string }[]): string[] {
   return facts.map((fact) => fact.label);
 }
 
-function group(facts: ReturnType<typeof buildItemFacts>, title: string) {
-  return facts.groups.find((entry) => entry.title === title)?.facts ?? [];
-}
-
 describe("buildItemFacts", () => {
-  it("keeps a TV show left column short and moves catalog facts into grouped cells", () => {
+  it("keeps TV show activity under the cover and catalog facts in one details grid", () => {
     const facts = buildItemFacts(
       input({
         hasSeasonProgress: true,
@@ -53,13 +49,12 @@ describe("buildItemFacts", () => {
       }),
     );
 
-    expect(labels(facts.personal)).toEqual(["My rating", "Plays", "Last watched"]);
     expect(facts.personal).toEqual([
       { label: "My rating", value: "100" },
       { label: "Plays", value: "22" },
       { label: "Last watched", value: "2026-04-30" },
     ]);
-    expect(labels(group(facts, "Details"))).toEqual([
+    expect(labels(facts.details)).toEqual([
       "Released",
       "Runtime",
       "Network",
@@ -67,11 +62,12 @@ describe("buildItemFacts", () => {
       "Certification",
       "Country",
       "Language",
+      "Community rating",
     ]);
-    expect(group(facts, "Details").find((fact) => fact.label === "Year")).toBeUndefined();
-    expect(group(facts, "Community")).toEqual([{ label: "Community rating", value: "8.5 · 33,558 votes" }]);
-    expect(group(facts, "Activity")).toEqual([]);
-    expect(facts.groups.some((entry) => entry.facts.some((fact) => fact.label.startsWith("Episodes")))).toBe(false);
+    expect(facts.details.find((fact) => fact.label === "Year")).toBeUndefined();
+    expect(facts.details).toContainEqual({ label: "Community rating", value: "8.5 · 33,558 votes" });
+    expect(facts.playstyles).toEqual([]);
+    expect(facts.personal.some((fact) => fact.label === "Episodes")).toBe(false);
     expect(facts.sources).toEqual([
       {
         source: "trakt",
@@ -96,7 +92,7 @@ describe("buildItemFacts", () => {
     expect(facts.personal).toContainEqual({ label: "Episodes", value: "4 / 10 aired · 6 left" });
   });
 
-  it("builds a game playtime breakdown and drops achievement duplicates when the table is shown", () => {
+  it("keeps every personal game fact on the left and labels HLTB playstyles accurately", () => {
     const facts = buildItemFacts(
       input({
         mediaType: "game",
@@ -137,27 +133,45 @@ describe("buildItemFacts", () => {
       }),
     );
 
-    expect(labels(facts.personal)).toEqual(["My rating", "Playtime", "Plays", "Last played"]);
-    expect(group(facts, "Playtime").map((fact) => fact.label)).toEqual([
+    expect(labels(facts.personal)).toEqual([
+      "My rating",
+      "Playtime",
+      "Plays",
+      "Last played",
+      "Started",
+      "Date added",
+    ]);
+    expect(labels(facts.details)).toEqual([
+      "Year",
+      "Platform",
+      "Storefront",
+      "Community score",
+      "All playstyles avg",
+      "Main + extras avg",
+    ]);
+    expect(facts.details.some((fact) => fact.label === "Game type")).toBe(false);
+    expect(labels(facts.playstyles)).toEqual([
       "Main story",
       "Main + extras",
       "Completionist",
-      "Co-op",
-      "Multiplayer",
+      "Co-op invested",
+      "Multiplayer invested",
     ]);
-    expect(group(facts, "Community").map((fact) => fact.label)).toEqual([
-      "Community score",
-      "Community time",
-      "Community extras",
-    ]);
-    expect(group(facts, "Activity")).toEqual([
-      { label: "Date added", value: "2024-05-01" },
-      { label: "Started", value: "2026-10-01" },
-    ]);
-    expect(facts.groups.flatMap((entry) => entry.facts).some((fact) => fact.label === "Achievements")).toBe(false);
+    expect(facts.personal.some((fact) => fact.label === "Achievements")).toBe(false);
   });
 
-  it("keeps combined awards when no achievements table is rendered", () => {
+  it("keeps a non-generic game type such as DLC", () => {
+    const facts = buildItemFacts(
+      input({
+        mediaType: "game",
+        primarySource: "hltb",
+        details: { ...emptyDetails(), gameType: "dlc" },
+      }),
+    );
+    expect(facts.details).toContainEqual({ label: "Game type", value: "DLC" });
+  });
+
+  it("keeps combined awards on the left when no achievements table is rendered", () => {
     const facts = buildItemFacts(
       input({
         mediaType: "game",
@@ -170,10 +184,13 @@ describe("buildItemFacts", () => {
         },
       }),
     );
-    expect(group(facts, "Activity")).toContainEqual({ label: "Achievements", value: "12/40 · 30%" });
+    expect(facts.personal).toContainEqual({ label: "Achievements", value: "12/40 · 30%" });
+    expect(achievementSummary({ ...emptyDetails(), earnedAwards: 12, totalAwards: 40, achievementPercent: 30 })).toBe(
+      "12/40 · 30%",
+    );
   });
 
-  it("falls back to the source user rating and keeps book catalog fields", () => {
+  it("falls back to the source user rating and keeps book activity on the left", () => {
     const facts = buildItemFacts(
       input({
         mediaType: "book",
@@ -204,8 +221,11 @@ describe("buildItemFacts", () => {
       { label: "My rating", value: "5" },
       { label: "Date read", value: "2026-12-04" },
       { label: "Read count", value: "2" },
+      { label: "Date added", value: "2026-01-10" },
+      { label: "Shelves", value: "sci-fi · favorites · to-read-again-someday" },
+      { label: "Owned copies", value: "1" },
     ]);
-    expect(group(facts, "Details").map((fact) => fact.label)).toEqual([
+    expect(labels(facts.details)).toEqual([
       "Year",
       "Authors",
       "Publisher",
@@ -214,11 +234,6 @@ describe("buildItemFacts", () => {
       "Pages",
       "Published",
       "Original year",
-    ]);
-    expect(group(facts, "Activity")).toEqual([
-      { label: "Date added", value: "2026-01-10" },
-      { label: "Shelves", value: "sci-fi · favorites · to-read-again-someday" },
-      { label: "Owned copies", value: "1" },
     ]);
     expect(facts.sources[0]).toEqual({
       source: "goodreads",
@@ -249,21 +264,19 @@ describe("buildItemFacts", () => {
       }),
     );
 
-    expect(labels(facts.personal)).toEqual(["My rating", "Plays"]);
-    expect(group(facts, "Details").map((fact) => fact.label)).toEqual([
+    expect(labels(facts.personal)).toEqual(["My rating", "Plays", "Date added"]);
+    expect(labels(facts.details)).toEqual([
       "Year",
       "Publisher",
       "Players",
       "Session length",
       "Weight",
-    ]);
-    expect(group(facts, "Community")).toEqual([
-      { label: "BGG average", value: "7.8" },
-      { label: "BGG rank", value: "42" },
+      "BGG average",
+      "BGG rank",
     ]);
   });
 
-  it("omits empty groups for a sparse item", () => {
+  it("omits empty details for a sparse item", () => {
     const facts = buildItemFacts(
       input({
         mediaType: "movie",
@@ -274,13 +287,14 @@ describe("buildItemFacts", () => {
       }),
     );
     expect(facts.personal).toEqual([]);
-    expect(facts.groups).toEqual([{ title: "Details", facts: [{ label: "Year", value: "1999" }] }]);
+    expect(facts.details).toEqual([{ label: "Year", value: "1999" }]);
+    expect(facts.playstyles).toEqual([]);
     expect(facts.sources).toEqual([]);
   });
 
   it("skips Trakt date added and still shows theater activity", () => {
     const trakt = buildItemFacts(input({ addedAt: "2026-01-01" }));
-    expect(trakt.groups.flatMap((entry) => entry.facts).some((fact) => fact.label === "Date added")).toBe(false);
+    expect(trakt.personal.some((fact) => fact.label === "Date added")).toBe(false);
 
     const theater = buildItemFacts(
       input({
@@ -295,6 +309,9 @@ describe("buildItemFacts", () => {
       { label: "My rating", value: "8" },
       { label: "Date added", value: "2026-03-08" },
     ]);
-    expect(group(theater, "Community")).toEqual([{ label: "Community rating", value: "7.2" }]);
+    expect(theater.details).toEqual([
+      { label: "Year", value: "2011" },
+      { label: "Community rating", value: "7.2" },
+    ]);
   });
 });

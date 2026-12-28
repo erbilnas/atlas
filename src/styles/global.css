@@ -703,15 +703,15 @@ textarea {
 
 .item-personal > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
-  gap: 0.75rem;
-  align-items: baseline;
+  grid-template-columns: minmax(4.6rem, 6.4rem) minmax(0, 1fr);
+  gap: 0.55rem 0.7rem;
+  align-items: start;
   padding: 0.42rem 0;
   border-bottom: 1px solid var(--hairline);
 }
 
 .item-personal dt,
-.fact-cell dt {
+.fact-label {
   margin: 0;
   color: var(--ink-muted);
   font-family: var(--font-mono);
@@ -721,7 +721,7 @@ textarea {
 }
 
 .item-personal dd,
-.fact-cell dd {
+.fact-value {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -736,29 +736,45 @@ textarea {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 0.35rem;
+  gap: 0.28rem;
 }
 
-.item-sources a {
-  text-decoration: underline;
+.item-sources a,
+.item-sources span {
+  color: var(--ink-muted);
+  font-size: 0.74rem;
 }
 
 .item-sources a:hover {
   color: var(--accent-text);
 }
 
+.item-review {
+  margin-top: 0.35rem;
+}
+
 .fact-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.95rem 1.35rem;
   margin: 0;
+}
+
+.fact-subhead {
+  grid-column: 1 / -1;
+  margin: 0.35rem 0 0;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .fact-cell {
   min-width: 0;
 }
 
-.fact-cell dd {
+.fact-value {
   margin-top: 0.22rem;
   font-size: 0.86rem;
 }
@@ -880,6 +896,10 @@ textarea {
   .item-sheet,
   .dash-grid {
     grid-template-columns: 1fr;
+  }
+
+  .fact-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .column-chart {
