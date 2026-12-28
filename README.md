@@ -1,6 +1,6 @@
 # Atlas
 
-Atlas is a personal media hub for `atlas.erbilnas.com`. It aggregates games, books, movies, TV shows, board games, and theater into one local library. `/movies` and `/tv` are separate collections. `/screen` redirects to `/movies`.
+Atlas is a personal media hub for `atlas.erbilnas.com`. It aggregates games, books, movies, TV shows, board games, and theater into one local library. `/movies` and `/tv` are separate collections. `/screen` redirects to `/movies`. Global search is available from every page. `/up-next` suggests titles from the backlog and watchlist. `/achievements` summarizes stored Exophase game totals.
 
 ## Sources
 
