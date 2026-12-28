@@ -17,6 +17,17 @@ const ledger = [
 const lastSynced = formatStamp(dash.lastSynced) ?? "never";
 const playtime = formatMinutes(dash.stats.playtimeMinutes);
 const watchTime = formatMinutes(dash.stats.watchMinutes);
+const activeMoreLinks = [
+  dash.stats.statuses.some((row) => row.status === "watching")
+    ? { href: "/tv?status=watching", label: "TV shows in progress" }
+    : null,
+  dash.stats.statuses.some((row) => row.status === "playing")
+    ? { href: "/games?status=playing", label: "Games playing" }
+    : null,
+  dash.stats.statuses.some((row) => row.status === "reading")
+    ? { href: "/books?status=reading", label: "Books reading" }
+    : null,
+].filter((link): link is { href: string; label: string } => Boolean(link));
 ---
 
 <Base title="Overview" current="/">
@@ -145,24 +156,12 @@ const watchTime = formatMinutes(dash.stats.watchMinutes);
             dash.activeTotal > dash.active.length ? (
               <p class="meta active-more">
                 Showing {dash.active.length} of {dash.activeTotal}.
-                {dash.stats.statuses.some((row) => row.status === "watching") ? (
+                {activeMoreLinks.map((link, index) => (
                   <>
-                    {" "}
-                    <a href="/tv?status=watching">TV shows in progress</a>
+                    {index === 0 ? " " : " · "}
+                    <a href={link.href}>{link.label}</a>
                   </>
-                ) : null}
-                {dash.stats.statuses.some((row) => row.status === "playing") ? (
-                  <>
-                    {" · "}
-                    <a href="/games?status=playing">Games playing</a>
-                  </>
-                ) : null}
-                {dash.stats.statuses.some((row) => row.status === "reading") ? (
-                  <>
-                    {" · "}
-                    <a href="/books?status=reading">Books reading</a>
-                  </>
-                ) : null}
+                ))}
               </p>
             ) : null
           }

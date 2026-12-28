@@ -117,9 +117,9 @@ describe("dashboard aggregation", () => {
           normalizedTitle: `active show ${index}`,
           status: "watching",
           primarySource: "trakt",
-          addedAt: `2026-12-${String(index + 1).padStart(2, "0")}`,
+          addedAt: `2099-12-${String(index + 1).padStart(2, "0")}`,
           detailsJson: serializeDetails(
-            compactDetails({ ...emptyDetails(), lastWatchedAt: `2026-12-${String(index + 1).padStart(2, "0")}` }),
+            compactDetails({ ...emptyDetails(), lastWatchedAt: `2099-12-${String(index + 1).padStart(2, "0")}` }),
           ),
           createdAt: now,
           updatedAt: now,
