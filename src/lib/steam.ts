@@ -77,13 +77,20 @@ export function steamLibraryForItem(mediaItemId: number): SteamLibraryCard[] {
 
 export function compareWishlistCards(left: SteamWishlistCard, right: SteamWishlistCard): number {
   const rank = (row: SteamWishlistCard) => {
-    if (row.releaseSort == null) return 2;
-    return row.upcoming ? 0 : 1;
+    if (row.upcoming && row.releaseSort != null) return 0;
+    if (row.upcoming) return 1;
+    if (row.releaseSort != null) return 2;
+    return 3;
   };
   if (rank(left) !== rank(right)) return rank(left) - rank(right);
   if (left.releaseSort == null || right.releaseSort == null) return left.name.localeCompare(right.name);
   if (left.upcoming) return left.releaseSort - right.releaseSort || left.name.localeCompare(right.name);
   return right.releaseSort - left.releaseSort || left.name.localeCompare(right.name);
+}
+
+export function steamLastPlayedLabel(playtimeMinutes: number, lastPlayedAt: string | null): string {
+  if (lastPlayedAt) return lastPlayedAt.slice(0, 10);
+  return playtimeMinutes > 0 ? "Unknown" : "Never";
 }
 
 export function getSteamPage(libraryPageRaw = 1, wishlistPageRaw = 1): SteamPageData {

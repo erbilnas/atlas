@@ -43,13 +43,6 @@
       "when": 1766883600000,
       "tag": "0005_steam",
       "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "6",
-      "when": 1766887200000,
-      "tag": "0006_steam_prune_guard",
-      "breakpoints": true
     }
   ]
 }

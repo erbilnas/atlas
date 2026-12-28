@@ -14,12 +14,13 @@ import {
   parseWishlist,
   redactSteamUrl,
   steamAssetUrl,
+  steamCoverFallbackUrl,
   steamHeaderUrl,
   syncSteam,
 } from "../src/lib/connectors/steam";
 import { findGameMatch, linkSteamLibraryToGames } from "../src/lib/matching";
 import { nowIso } from "../src/lib/normalize";
-import { compareWishlistCards, getSteamPage, steamLibraryForItem } from "../src/lib/steam";
+import { compareWishlistCards, getSteamPage, steamLastPlayedLabel, steamLibraryForItem } from "../src/lib/steam";
 import { saveUserExtension, upsertMediaFromSource } from "../src/lib/store";
 
 const fixtures = path.resolve("tests/fixtures");
@@ -85,27 +86,29 @@ describe("Steam parsers", () => {
     expect(decideSteamPrune(20, [1, 2, 3, 5], first).prune).toBe(false);
   });
 
-  it("orders wishlist titles as upcoming soonest, released newest, then undated", () => {
+  it("orders wishlist titles as dated upcoming, undated upcoming, released, then undated", () => {
     const cards = [
       { appId: 1, name: "Later upcoming", comingSoon: true, releaseAt: "2027-06-01", releaseLabel: "2027", releaseSort: 200, coverImageId: null, storeUrl: null, upcoming: true },
       { appId: 2, name: "Soon upcoming", comingSoon: true, releaseAt: "2027-01-01", releaseLabel: "2027", releaseSort: 100, coverImageId: null, storeUrl: null, upcoming: true },
       { appId: 3, name: "Older release", comingSoon: false, releaseAt: "2018-01-01", releaseLabel: "2018", releaseSort: 10, coverImageId: null, storeUrl: null, upcoming: false },
       { appId: 4, name: "Newer release", comingSoon: false, releaseAt: "2024-01-01", releaseLabel: "2024", releaseSort: 50, coverImageId: null, storeUrl: null, upcoming: false },
       { appId: 5, name: "No date", comingSoon: false, releaseAt: null, releaseLabel: "Release date unknown", releaseSort: null, coverImageId: null, storeUrl: null, upcoming: false },
+      { appId: 6, name: "TBA upcoming", comingSoon: true, releaseAt: null, releaseLabel: "Coming soon", releaseSort: null, coverImageId: null, storeUrl: null, upcoming: true },
     ];
-    expect([...cards].sort(compareWishlistCards).map((card) => card.appId)).toEqual([2, 1, 4, 3, 5]);
-    const undatedUpcoming = {
-      appId: 6,
-      name: "TBA upcoming",
-      comingSoon: true,
-      releaseAt: null,
-      releaseLabel: "Coming soon",
-      releaseSort: null,
-      coverImageId: null,
-      storeUrl: null,
-      upcoming: true,
-    };
-    expect([...cards, undatedUpcoming].sort(compareWishlistCards).map((card) => card.appId)).toEqual([2, 1, 4, 3, 5, 6]);
+    expect([...cards].sort(compareWishlistCards).map((card) => card.appId)).toEqual([2, 1, 6, 4, 3, 5]);
+  });
+
+  it("falls back from a capsule URL to the Steam header URL once", () => {
+    expect(steamCoverFallbackUrl("https://shared.steamstatic.com/store_item_assets/steam/apps/9500/library_capsule.jpg", 9500)).toBe(
+      steamHeaderUrl(9500),
+    );
+    expect(steamCoverFallbackUrl(steamHeaderUrl(9500), 9500)).toBeNull();
+  });
+
+  it("labels missing last-played dates from playtime", () => {
+    expect(steamLastPlayedLabel(0, null)).toBe("Never");
+    expect(steamLastPlayedLabel(40, null)).toBe("Unknown");
+    expect(steamLastPlayedLabel(40, "2026-12-28T12:00:00.000Z")).toBe("2026-12-28");
   });
 
   it("runs pooled work with a fixed concurrency", async () => {
@@ -343,6 +346,28 @@ describe("Steam matching and persistence", () => {
     expect(db.select().from(schema.steamLibrary).where(eq(schema.steamLibrary.appId, 77)).get()?.coverImageId).toBe(image.id);
     expect(covers.failed).toBeGreaterThan(0);
     expect(db.select().from(schema.steamWishlist).where(eq(schema.steamWishlist.appId, 78)).get()?.coverImageId).toBeNull();
+  });
+
+  it("fills every missing unplayed cover instead of stopping at a per-run cap", async () => {
+    const db = getDb();
+    const now = nowIso();
+    db.delete(schema.steamLibrary).run();
+    db.delete(schema.steamWishlist).run();
+    db.insert(schema.steamLibrary)
+      .values(
+        Array.from({ length: 81 }, (_, index) => ({
+          appId: 3000 + index,
+          name: `Unplayed ${index}`,
+          playtimeMinutes: 0,
+          headerImageUrl: steamHeaderUrl(3000 + index),
+          syncedAt: now,
+        })),
+      )
+      .run();
+
+    const covers = await fillSteamCovers();
+    expect(covers.failed).toBe(81);
+    expect(db.select().from(schema.steamLibrary).all()).toHaveLength(81);
   });
 
   it("prunes a confirmed smaller wishlist and notes a skipped prune", async () => {

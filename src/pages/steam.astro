@@ -2,7 +2,7 @@
 import Base from "../layouts/Base.astro";
 import { coverUrl, latestSyncAt } from "../lib/queries";
 import { formatMinutes, formatStamp } from "../lib/labels";
-import { getSteamPage } from "../lib/steam";
+import { getSteamPage, steamLastPlayedLabel } from "../lib/steam";
 
 const libraryPage = Number(Astro.url.searchParams.get("library") ?? "1");
 const wishlistPage = Number(Astro.url.searchParams.get("wishlist") ?? "1");
@@ -141,7 +141,7 @@ function playtimeLabel(minutes: number) {
                             </a>
                           </td>
                           <td class="mono">{playtimeLabel(game.playtimeMinutes)}</td>
-                          <td class="mono">{game.lastPlayedAt?.slice(0, 10) ?? "Never"}</td>
+                          <td class="mono">{steamLastPlayedLabel(game.playtimeMinutes, game.lastPlayedAt)}</td>
                         </tr>
                       ))}
                     </tbody>

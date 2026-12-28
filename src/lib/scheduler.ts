@@ -138,7 +138,7 @@ function writeState(patch: Partial<typeof schema.schedulerState.$inferInsert>): 
 export function getSchedulerStatus(): SchedulerStatus {
   const state = readState();
   const intervalHours = scheduleIntervalHours();
-  const enabled = scheduleEnabled();
+  const enabled = shouldStartDailyScheduler();
   const next =
     state?.nextRunAt ??
     (enabled
@@ -244,7 +244,6 @@ export function startDailyScheduler(): void {
     writeState({ nextRunAt: new Date(Date.now() + wait).toISOString() });
     armTimer(wait);
   } catch (error) {
-    started = false;
     console.error("Failed to start daily sync scheduler", error instanceof Error ? error.message : "unknown error");
     armTimer(SCHEDULER_FAILURE_BACKOFF_MS);
   }

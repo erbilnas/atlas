@@ -42,3 +42,9 @@ CREATE TABLE `scheduler_state` (
 	`last_message` text,
 	`next_run_at` text
 );
+--> statement-breakpoint
+CREATE TABLE `steam_prune_guard` (
+	`scope` text PRIMARY KEY NOT NULL,
+	`pending_count` integer,
+	`pending_fingerprint` text
+);

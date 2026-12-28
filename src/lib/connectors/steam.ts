@@ -8,7 +8,6 @@ import { nowIso } from "../normalize";
 
 const STORE_BATCH_SIZE = 80;
 const COVER_CONCURRENCY = 6;
-const UNPLAYED_COVER_BUDGET = 80;
 const STEAM_ASSET_HOST = "https://shared.steamstatic.com/store_item_assets/";
 
 export type SteamOwnedGame = {
@@ -366,7 +365,20 @@ function reuseLinkedLibraryCovers(): void {
   }
 }
 
-export async function fillSteamCovers(): Promise<{ filled: number; deferred: number; failed: number }> {
+export function steamCoverFallbackUrl(url: string, appId: number): string | null {
+  const header = steamHeaderUrl(appId);
+  return url === header ? null : header;
+}
+
+async function cacheSteamCover(url: string, appId: number): Promise<number | null> {
+  const primary = await cacheImage(url, "steam");
+  if (primary) return primary;
+  const fallback = steamCoverFallbackUrl(url, appId);
+  if (!fallback) return null;
+  return cacheImage(fallback, "steam");
+}
+
+export async function fillSteamCovers(): Promise<{ filled: number; failed: number }> {
   reuseLinkedLibraryCovers();
   const db = getDb();
   const wishlistJobs: CoverJob[] = [];
@@ -386,14 +398,13 @@ export async function fillSteamCovers(): Promise<{ filled: number; deferred: num
     else unplayedJobs.push(job);
   }
 
-  const deferred = Math.max(0, unplayedJobs.length - UNPLAYED_COVER_BUDGET);
-  const jobs = [...wishlistJobs, ...playedJobs, ...unplayedJobs.slice(0, UNPLAYED_COVER_BUDGET)];
+  const jobs = [...wishlistJobs, ...playedJobs, ...unplayedJobs];
   let filled = 0;
   let failed = 0;
 
   await mapPool(jobs, COVER_CONCURRENCY, async (job) => {
     try {
-      const coverImageId = await cacheImage(job.url, "steam");
+      const coverImageId = await cacheSteamCover(job.url, job.appId);
       if (!coverImageId) {
         failed += 1;
         return;
@@ -409,7 +420,7 @@ export async function fillSteamCovers(): Promise<{ filled: number; deferred: num
     }
   });
 
-  return { filled, deferred, failed };
+  return { filled, failed };
 }
 
 function pruneMissing(table: "library" | "wishlist", keepIds: number[]): void {
@@ -593,14 +604,10 @@ export async function syncSteam(): Promise<{
   }
 
   const linked = owned ? linkSteamLibraryToGames() : 0;
-  let covers = { filled: 0, deferred: 0, failed: 0 };
   try {
-    covers = await fillSteamCovers();
+    await fillSteamCovers();
   } catch {
     notes.push("Steam cover cache failed. The rest of the sync was kept.");
-  }
-  if (covers.deferred > 0) {
-    notes.push(`${covers.deferred} unplayed covers will fill in on a later sync.`);
   }
   const processed = (owned?.length ?? 0) + (wishlist?.length ?? 0);
   const message = [

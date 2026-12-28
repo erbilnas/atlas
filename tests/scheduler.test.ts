@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   SCHEDULER_FAILURE_BACKOFF_MS,
   computeNextRunAt,
+  getSchedulerStatus,
   isBuildOrTestRuntime,
   nextSchedulerDelayMs,
   scheduleEnabled,
@@ -54,6 +55,7 @@ describe("daily sync scheduler", () => {
         ["node", "./dist/server/entry.mjs"],
       ),
     ).toBe(false);
+    expect(getSchedulerStatus().enabled).toBe(shouldStartDailyScheduler());
   });
 
   it("backs off for at least 15 minutes when a tick fails or finish time is missing", () => {
