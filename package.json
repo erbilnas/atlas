@@ -31,8 +31,8 @@
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
-    "@astrojs/check": "0.9.4",
-    "@astrojs/language-server": "2.16.11",
+    "@astrojs/check": "0.9.12",
+    "@astrojs/language-server": "2.17.5",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
