@@ -41,6 +41,17 @@ export function omitPrivateNotes<T extends Record<string, unknown>>(row: T): Omi
   return safe;
 }
 
+export function parseTagsJson(value: string | null | undefined): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
 export function titleCaseLabel(value: string | null | undefined): string | null {
   if (!value) return null;
   const words = value

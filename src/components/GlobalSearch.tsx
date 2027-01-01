@@ -170,7 +170,7 @@ export default function GlobalSearch() {
                     aria-selected={index === active}
                     onMouseEnter={() => setActive(index)}
                   >
-                    <img src={hit.coverUrl} alt="" />
+                    <img src={hit.coverUrl} alt="" loading="lazy" decoding="async" />
                     <span>
                       <strong>{hit.title}</strong>
                       <span className="meta">

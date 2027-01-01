@@ -77,7 +77,7 @@ function playtimeLabel(minutes: number) {
                       {steam.mostPlayed.map((game) => (
                         <li>
                           <a href={game.slug ? `/item/${game.slug}` : (game.storeUrl ?? "#")}>
-                            <img src={coverUrl(game.coverImageId, 200)} alt="" />
+                            <img src={coverUrl(game.coverImageId, 200)} alt="" loading="lazy" decoding="async" />
                             <span>
                               <strong>{game.name}</strong>
                               <span class="mono meta">{playtimeLabel(game.playtimeMinutes)}</span>
@@ -102,7 +102,7 @@ function playtimeLabel(minutes: number) {
                       {steam.recentlyPlayed.map((game) => (
                         <li>
                           <a href={game.slug ? `/item/${game.slug}` : (game.storeUrl ?? "#")}>
-                            <img src={coverUrl(game.coverImageId, 200)} alt="" />
+                            <img src={coverUrl(game.coverImageId, 200)} alt="" loading="lazy" decoding="async" />
                             <span>
                               <strong>{game.name}</strong>
                               <span class="mono meta">{game.lastPlayedAt?.slice(0, 10) ?? "Unknown date"}</span>
@@ -136,7 +136,7 @@ function playtimeLabel(minutes: number) {
                         <tr>
                           <td>
                             <a class="steam-title" href={game.slug ? `/item/${game.slug}` : (game.storeUrl ?? "#")}>
-                              <img src={coverUrl(game.coverImageId, 200)} alt="" />
+                              <img src={coverUrl(game.coverImageId, 200)} alt="" loading="lazy" decoding="async" />
                               {game.name}
                             </a>
                           </td>
@@ -189,7 +189,7 @@ function playtimeLabel(minutes: number) {
                         <tr class={game.upcoming ? "steam-upcoming" : undefined}>
                           <td>
                             <a class="steam-title" href={game.storeUrl ?? "#"}>
-                              <img src={coverUrl(game.coverImageId, 200)} alt="" />
+                              <img src={coverUrl(game.coverImageId, 200)} alt="" loading="lazy" decoding="async" />
                               {game.name}
                             </a>
                           </td>

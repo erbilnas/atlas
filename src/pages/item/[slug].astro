@@ -5,7 +5,7 @@ import { coverUrl, getItemBySlug } from "../../lib/queries";
 import { formatDay, statusLabel, typeLabel } from "../../lib/labels";
 import { principalCrew } from "../../lib/details";
 import { achievementSummary, buildItemFacts } from "../../lib/item-facts";
-import { titleCaseLabel } from "../../lib/text";
+import { parseTagsJson, titleCaseLabel } from "../../lib/text";
 import { hydrateTraktItem } from "../../lib/trakt-hydrate";
 import { steamLibraryForItem } from "../../lib/steam";
 import type { MediaType } from "../../db/schema";
@@ -13,7 +13,7 @@ import type { MediaType } from "../../db/schema";
 const slug = Astro.params.slug ?? "";
 let detail = getItemBySlug(slug);
 if (!detail) {
-  return Astro.redirect("/");
+  return Astro.rewrite("/404");
 }
 if (detail.item.primarySource === "trakt" || detail.sources.some((source) => source.source === "trakt")) {
   try {
@@ -24,7 +24,7 @@ if (detail.item.primarySource === "trakt" || detail.sources.some((source) => sou
   detail = getItemBySlug(slug) ?? detail;
 }
 const { item, sources, achievements, extension, details } = detail;
-const tags = extension?.tagsJson ? (JSON.parse(extension.tagsJson) as string[]) : [];
+const tags = parseTagsJson(extension?.tagsJson);
 
 function collectionFor(mediaType: MediaType) {
   switch (mediaType) {
@@ -82,7 +82,7 @@ const hasDetails = facts.details.length > 0 || facts.playstyles.length > 0;
   <article class="item-sheet">
     <div class="item-aside">
       <div class={item.mediaType === "game" || item.mediaType === "boardgame" ? "cover cover-game" : "cover"}>
-        <img src={coverUrl(item.coverImageId, 800)} alt="" />
+        <img src={coverUrl(item.coverImageId, 800)} alt={item.title} />
       </div>
       {
         facts.personal.length > 0 ? (

@@ -21,7 +21,7 @@ type Props = {
 };
 
 function coverSrc(id: number | null): string {
-  return id ? `/api/images/${id}?w=400` : "/api/images/placeholder";
+  return id ? `/api/images/${id}?w=200` : "/api/images/placeholder";
 }
 
 function coverClass(mediaType: MediaType): string {
@@ -199,10 +199,15 @@ export default function LibraryBrowser({
         </div>
       ) : (
         <div className="card-grid">
-          {visible.map((item) => (
+          {visible.map((item, index) => (
             <a key={item.id} href={`/item/${item.slug}`}>
               <div className={coverClass(item.mediaType)}>
-                <img src={coverSrc(item.coverImageId)} alt="" />
+                <img
+                  src={coverSrc(item.coverImageId)}
+                  alt=""
+                  loading={index < 12 ? "eager" : "lazy"}
+                  decoding="async"
+                />
               </div>
               <strong className="card-title">{item.title}</strong>
               <div className="meta">{metaLine(item)}</div>
