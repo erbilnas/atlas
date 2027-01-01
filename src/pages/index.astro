@@ -143,10 +143,16 @@ const activeMoreLinks = [
       ) : (
         <>
           <div class="card-grid">
-            {dash.active.map((item) => (
+            {dash.active.map((item, index) => (
               <a href={`/item/${item.slug}`}>
                 <div class="cover">
-                  <img src={coverUrl(item.coverImageId, 200)} alt="" loading="lazy" decoding="async" />
+                  <img
+                    src={coverUrl(item.coverImageId, 200)}
+                    alt=""
+                    loading={index < 6 ? "eager" : "lazy"}
+                    fetchpriority={index === 0 ? "high" : undefined}
+                    decoding="async"
+                  />
                 </div>
                 <strong class="card-title">{item.title}</strong>
                 <div class="meta">{statusLabel(item.status)}</div>
@@ -181,10 +187,16 @@ const activeMoreLinks = [
         <p class="meta">Completed titles will land here after the first successful sync.</p>
       ) : (
         <div class="card-grid">
-          {dash.recent.map((item) => (
+          {dash.recent.map((item, index) => (
             <a href={`/item/${item.slug}`}>
               <div class="cover">
-                <img src={coverUrl(item.coverImageId, 200)} alt="" loading="lazy" decoding="async" />
+                <img
+                  src={coverUrl(item.coverImageId, 200)}
+                  alt=""
+                  loading={index < 6 ? "eager" : "lazy"}
+                  fetchpriority={dash.active.length === 0 && index === 0 ? "high" : undefined}
+                  decoding="async"
+                />
               </div>
               <strong class="card-title">{item.title}</strong>
               <div class="meta">{item.completedAt ?? "Completed"}</div>
