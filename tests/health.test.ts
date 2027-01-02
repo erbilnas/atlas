@@ -39,6 +39,7 @@ describe("health snapshot", () => {
       intervalHours: expect.any(Number),
       sources: expect.any(Array),
     });
+    expect(snapshot.schedule).not.toHaveProperty("lastMessage");
     expect(JSON.stringify(snapshot)).not.toMatch(/SESSION_SECRET|GITHUB_CLIENT_SECRET|STEAM_API_KEY/);
   });
 
@@ -60,5 +61,6 @@ describe("health snapshot", () => {
     expect(html).toContain("Daily schedule");
     expect(html).toContain("HowLongToBeat");
     expect(html).not.toContain("SESSION_SECRET");
+    expect(payload.schedule).not.toHaveProperty("lastMessage");
   });
 });

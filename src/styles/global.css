@@ -441,10 +441,6 @@ textarea {
   font-weight: 600;
 }
 
-.health-note {
-  margin: 0.9rem 0 0;
-}
-
 .overview-mast {
   display: grid;
   grid-template-columns: 1fr auto;

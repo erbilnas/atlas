@@ -92,8 +92,5 @@ function stamp(value: string | null): string {
         <dd>{health.schedule.sources.map((source) => sourceLabel(source)).join(", ") || "none"}</dd>
       </div>
     </dl>
-    {
-      health.schedule.lastMessage ? <p class="meta health-note">{health.schedule.lastMessage}</p> : null
-    }
   </section>
 </Base>

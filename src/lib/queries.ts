@@ -416,7 +416,6 @@ export type HealthSnapshot = {
     | "lastStartedAt"
     | "lastFinishedAt"
     | "lastStatus"
-    | "lastMessage"
     | "nextRunAt"
     | "sources"
   >;
@@ -454,7 +453,6 @@ export function healthSnapshot(): HealthSnapshot {
       lastStartedAt: schedule.lastStartedAt,
       lastFinishedAt: schedule.lastFinishedAt,
       lastStatus: schedule.lastStatus,
-      lastMessage: schedule.lastMessage,
       nextRunAt: schedule.nextRunAt,
       sources: schedule.sources,
     },
