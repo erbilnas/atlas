@@ -14,7 +14,7 @@ const tabs: LibraryTab[] = [
   { id: "retired", label: "Retired", status: "retired" },
   { id: "platinum", label: "100% / Platinum", platinum: true },
 ];
-const route = resolveLibraryRoute(["game"], tabs, Astro.url, "/games");
+const route = resolveLibraryRoute(["game"], tabs, Astro.url, "/games", { platforms: true });
 if ("redirect" in route) {
   return Astro.redirect(route.redirect);
 }

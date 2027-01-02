@@ -12,7 +12,7 @@ const tabs: LibraryTab[] = [
   { id: "completed", label: "Watched", status: "completed" },
   { id: "watchlist", label: "Watchlist", status: "watchlist" },
 ];
-const route = resolveLibraryRoute(["show"], tabs, Astro.url, "/tv");
+const route = resolveLibraryRoute(["show"], tabs, Astro.url, "/tv", { rating: true });
 if ("redirect" in route) {
   return Astro.redirect(route.redirect);
 }

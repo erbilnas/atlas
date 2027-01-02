@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { describe, expect, it } from "vitest";
+import LibraryBrowser from "../src/components/LibraryBrowser.astro";
 import {
   LIBRARY_PAGE_SIZE,
   libraryHref,
@@ -138,5 +141,106 @@ describe("library filter URLs", () => {
       "/games",
     );
     expect(route).toEqual({ redirect: "/games?status=completed" });
+  });
+
+  it("keeps trailing and inner spaces in the query and canonical href", () => {
+    const trailing = parseLibraryQuery(new URLSearchParams("q=zelda+"), tabs);
+    expect(trailing.q).toBe("zelda ");
+    expect(libraryHref("/games", trailing)).toBe("/games?q=zelda+");
+
+    const inner = parseLibraryQuery(new URLSearchParams("q=legend+of"), tabs);
+    expect(inner.q).toBe("legend of");
+    expect(libraryHref("/games", inner)).toBe("/games?q=legend+of");
+  });
+
+  it("does not strip trailing or inner spaces during the canonical redirect", () => {
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.insert(schema.mediaItems)
+      .values({
+        slug: "library-route-space-zelda",
+        mediaType: "game",
+        title: "The Legend of Zelda",
+        normalizedTitle: "the legend of zelda",
+        status: "completed",
+        primarySource: "manual",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const trailing = resolveLibraryRoute(
+      ["game"],
+      tabs,
+      new URL("http://localhost/games?q=zelda+"),
+      "/games",
+      { platforms: true },
+    );
+    expect(trailing).not.toHaveProperty("redirect");
+    if ("library" in trailing) expect(trailing.library.query.q).toBe("zelda ");
+
+    const inner = resolveLibraryRoute(
+      ["game"],
+      tabs,
+      new URL("http://localhost/games?q=legend+of"),
+      "/games",
+      { platforms: true },
+    );
+    expect(inner).not.toHaveProperty("redirect");
+    if ("library" in inner) expect(inner.library.query.q).toBe("legend of");
+  });
+
+  it("matches titles after trimming the query and ignores unused platform or rating params", () => {
+    const items = [card({ id: 1, title: "The Legend of Zelda", status: "completed" })];
+    const spaced = paginateLibrary(items, tabs, parseLibraryQuery(new URLSearchParams("q=zelda+"), tabs));
+    expect(spaced.filteredCount).toBe(1);
+
+    expect(parseLibraryQuery(new URLSearchParams("platform=PC&rating=80"), tabs)).toMatchObject({
+      platform: "all",
+      rating: 0,
+    });
+    expect(
+      parseLibraryQuery(new URLSearchParams("platform=PC&rating=80"), tabs, { platforms: true, rating: true }),
+    ).toMatchObject({
+      platform: "PC",
+      rating: 80,
+    });
+  });
+
+  it("strips platform from a movies URL that has no platform control", () => {
+    const route = resolveLibraryRoute(
+      ["movie"],
+      [
+        { id: "all", label: "All" },
+        { id: "completed", label: "Watched", status: "completed" },
+      ],
+      new URL("http://localhost/movies?platform=PS5"),
+      "/movies",
+      { rating: true },
+    );
+    expect(route).toEqual({ redirect: "/movies" });
+  });
+
+  it("does not submit the library search while typing", async () => {
+    const items = [card({ id: 1, slug: "zelda", title: "The Legend of Zelda" })];
+    const library = paginateLibrary(items, tabs, parseLibraryQuery(new URLSearchParams(), tabs));
+    const container = await AstroContainer.create();
+    const html = await container.renderToString(LibraryBrowser, {
+      props: {
+        library,
+        tabs,
+        pathname: "/games",
+        platforms: true,
+        empty: "None",
+      },
+    });
+    expect(html).toContain('type="submit"');
+    expect(html).toContain(">Apply</button>");
+    expect(html).toContain('method="get"');
+    const source = readFileSync(new URL("../src/components/LibraryBrowser.astro", import.meta.url), "utf8");
+    expect(source).toMatch(/addEventListener\("change"/);
+    expect(source).not.toMatch(/addEventListener\("input"/);
+    expect(source).not.toMatch(/setTimeout/);
+    expect(source).not.toMatch(/requestSubmit\(\).*250|250.*requestSubmit/);
   });
 });

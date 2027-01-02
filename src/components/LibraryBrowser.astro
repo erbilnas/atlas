@@ -220,12 +220,6 @@ function pageHref(page: number): string {
 <script>
   const form = document.querySelector("[data-library-filters]");
   if (form instanceof HTMLFormElement) {
-    let timer = 0;
-    const search = form.querySelector('input[name="q"]');
-    search?.addEventListener("input", () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => form.requestSubmit(), 250);
-    });
     form.querySelectorAll("select").forEach((select) => {
       select.addEventListener("change", () => form.requestSubmit());
     });

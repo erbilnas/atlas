@@ -330,7 +330,11 @@ function dashboardCacheKey(): string {
     u: string;
   };
   const sync = sqlite.prepare("select ifnull(max(id), 0) as id from sync_runs").get() as { id: number };
-  return `${media.n}|${media.u}|${ext.n}|${ext.u}|${sync.id}`;
+  // last_played_at on achievement_summaries drives in-progress ordering.
+  const achievements = sqlite
+    .prepare("select count(*) as n, ifnull(max(synced_at), '') as s, ifnull(max(last_played_at), '') as p from achievement_summaries")
+    .get() as { n: number; s: string; p: string };
+  return `${media.n}|${media.u}|${ext.n}|${ext.u}|${sync.id}|${achievements.n}|${achievements.s}|${achievements.p}`;
 }
 
 function computeDashboard(): DashboardPayload {

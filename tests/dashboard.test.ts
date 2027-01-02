@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { getDb, schema } from "../src/db";
 import { ACTIVE_PREVIEW_LIMIT, aggregateDashboard, previewActiveItems } from "../src/lib/dashboard";
@@ -161,5 +162,68 @@ describe("dashboard aggregation", () => {
     expect(refreshed.counts.movie).toBe(first.counts.movie + 1);
     invalidateDashboardCache();
     expect(getDashboard().total).toBe(refreshed.total);
+  });
+
+  it("refreshes the dashboard cache when achievement last-played times change", () => {
+    const db = getDb();
+    const now = new Date().toISOString();
+    const older = db
+      .insert(schema.mediaItems)
+      .values({
+        slug: "dashboard-cache-older-play",
+        mediaType: "game",
+        title: "Older Play",
+        normalizedTitle: "older play",
+        status: "playing",
+        primarySource: "manual",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: schema.mediaItems.id })
+      .get();
+    const newer = db
+      .insert(schema.mediaItems)
+      .values({
+        slug: "dashboard-cache-newer-play",
+        mediaType: "game",
+        title: "Newer Play",
+        normalizedTitle: "newer play",
+        status: "playing",
+        primarySource: "manual",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: schema.mediaItems.id })
+      .get();
+    db.insert(schema.achievementSummaries)
+      .values({
+        mediaItemId: older.id,
+        exophaseMasterId: "dashboard-cache-older-play",
+        title: "Older Play",
+        normalizedTitle: "older play",
+        lastPlayedAt: "2026-01-01T00:00:00.000Z",
+        syncedAt: now,
+      })
+      .run();
+    db.insert(schema.achievementSummaries)
+      .values({
+        mediaItemId: newer.id,
+        exophaseMasterId: "dashboard-cache-newer-play",
+        title: "Newer Play",
+        normalizedTitle: "newer play",
+        lastPlayedAt: "2026-06-01T00:00:00.000Z",
+        syncedAt: now,
+      })
+      .run();
+
+    const before = getDashboard();
+    expect(getDashboard()).toBe(before);
+
+    db.update(schema.achievementSummaries)
+      .set({ lastPlayedAt: "2026-12-01T00:00:00.000Z", syncedAt: "2026-12-01T00:00:00.000Z" })
+      .where(eq(schema.achievementSummaries.exophaseMasterId, "dashboard-cache-older-play"))
+      .run();
+
+    expect(getDashboard()).not.toBe(before);
   });
 });

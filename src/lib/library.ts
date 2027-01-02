@@ -1,6 +1,6 @@
 import type { MediaType } from "../db/schema";
 import { listLibrary, type LibraryCard } from "./queries";
-import { sanitizeSearchQuery } from "./search";
+import { SEARCH_QUERY_MAX_LENGTH } from "./search";
 
 export const LIBRARY_PAGE_SIZE = 60;
 
@@ -10,6 +10,11 @@ export const LIBRARY_RATINGS = [0, 60, 80, 90] as const;
 
 export type LibrarySort = (typeof LIBRARY_SORTS)[number];
 export type LibraryView = (typeof LIBRARY_VIEWS)[number];
+
+export type LibraryFilters = {
+  platforms?: boolean;
+  rating?: boolean;
+};
 
 export type LibraryTab = {
   id: string;
@@ -50,8 +55,13 @@ export function matchesLibraryTab(item: LibraryCard, tab: LibraryTab | undefined
 }
 
 export function titleMatchesLibraryQuery(title: string, query: string): boolean {
-  if (!query) return true;
-  return title.toLowerCase().includes(query.toLowerCase());
+  const needle = query.trim();
+  if (!needle) return true;
+  return title.toLowerCase().includes(needle.toLowerCase());
+}
+
+function parseLibrarySearch(raw: string | null): string {
+  return (raw ?? "").slice(0, SEARCH_QUERY_MAX_LENGTH);
 }
 
 function parsePositiveInt(raw: string | null, fallback: number): number {
@@ -79,16 +89,20 @@ export function resolveLibraryTab(tabs: LibraryTab[], requested: string | null):
   return tabs.find((tab) => tab.id === requested || tab.status === requested) ?? fallback;
 }
 
-export function parseLibraryQuery(params: URLSearchParams, tabs: LibraryTab[]): LibraryQuery {
+export function parseLibraryQuery(
+  params: URLSearchParams,
+  tabs: LibraryTab[],
+  filters: LibraryFilters = {},
+): LibraryQuery {
   const tab = resolveLibraryTab(tabs, params.get("status"));
   return {
     status: tab.id,
-    q: sanitizeSearchQuery(params.get("q")),
+    q: parseLibrarySearch(params.get("q")),
     sort: parseSort(params.get("sort")),
     view: parseView(params.get("view")),
     page: parsePositiveInt(params.get("page"), 1),
-    platform: (params.get("platform") ?? "all").trim() || "all",
-    rating: parseRating(params.get("rating")),
+    platform: filters.platforms ? (params.get("platform") ?? "all").trim() || "all" : "all",
+    rating: filters.rating ? parseRating(params.get("rating")) : 0,
   };
 }
 
@@ -197,6 +211,11 @@ export function libraryCanonicalPath(pathname: string, query: LibraryQuery): str
   return libraryHref(pathname, query);
 }
 
-export function loadLibraryPage(types: MediaType[], tabs: LibraryTab[], url: URL): LibraryPage {
-  return paginateLibrary(listLibrary(types), tabs, parseLibraryQuery(url.searchParams, tabs));
+export function loadLibraryPage(
+  types: MediaType[],
+  tabs: LibraryTab[],
+  url: URL,
+  filters: LibraryFilters = {},
+): LibraryPage {
+  return paginateLibrary(listLibrary(types), tabs, parseLibraryQuery(url.searchParams, tabs, filters));
 }

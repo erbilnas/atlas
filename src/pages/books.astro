@@ -13,7 +13,7 @@ const tabs: LibraryTab[] = [
   { id: "backlog", label: "To Read", status: "backlog" },
   { id: "retired", label: "DNF", status: "retired" },
 ];
-const route = resolveLibraryRoute(["book"], tabs, Astro.url, "/books");
+const route = resolveLibraryRoute(["book"], tabs, Astro.url, "/books", { rating: true });
 if ("redirect" in route) {
   return Astro.redirect(route.redirect);
 }
