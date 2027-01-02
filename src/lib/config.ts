@@ -32,6 +32,7 @@ export const config = {
   tiyatrolarUsername: () => env("TIYATROLAR_USERNAME", "erbilnas"),
   steamId: () => env("STEAM_ID", "76561198056922244"),
   steamApiKey: () => env("STEAM_API_KEY"),
+  googleBooksApiKey: () => env("GOOGLE_BOOKS_API_KEY"),
   githubClientId: () => env("GITHUB_CLIENT_ID"),
   githubClientSecret: () => env("GITHUB_CLIENT_SECRET"),
   githubAdminLogin: () => env("GITHUB_ADMIN_LOGIN", "erbilnas"),

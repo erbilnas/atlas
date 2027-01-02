@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type SyncRun = {
   id: number;
@@ -44,6 +44,61 @@ export default function AdminPanel({
 }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [coverStatus, setCoverStatus] = useState("");
+
+  useEffect(() => {
+    void refreshCoverStatus();
+  }, []);
+
+  async function refreshCoverStatus() {
+    try {
+      const response = await fetch("/api/admin/covers/backfill");
+      const json = await readJson(response);
+      if (!response.ok) return;
+      if (json.running) {
+        setCoverStatus("Cover backfill running...");
+        void pollCoverBackfill();
+        return;
+      }
+      if (typeof json.error === "string" && json.error) {
+        setCoverStatus(json.error);
+        return;
+      }
+      if (typeof json.found === "number" && typeof json.stillMissing === "number") {
+        setCoverStatus(`Found ${json.found} covers. ${json.stillMissing} still missing.`);
+      }
+    } catch {
+      // Status is optional on first paint.
+    }
+  }
+
+  async function pollCoverBackfill() {
+    for (;;) {
+      const response = await fetch("/api/admin/covers/backfill");
+      const json = await readJson(response);
+      if (!response.ok) {
+        setMessage(typeof json.error === "string" ? json.error : JSON.stringify(json));
+        return;
+      }
+      if (json.running) {
+        setCoverStatus("Cover backfill running...");
+        setMessage("Backfilling book covers...");
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        continue;
+      }
+      if (typeof json.error === "string" && json.error) {
+        setCoverStatus(json.error);
+        setMessage(json.error);
+        return;
+      }
+      const found = typeof json.found === "number" ? json.found : 0;
+      const stillMissing = typeof json.stillMissing === "number" ? json.stillMissing : 0;
+      const summary = `Found ${found} covers. ${stillMissing} still missing.`;
+      setCoverStatus(summary);
+      setMessage(summary);
+      return;
+    }
+  }
 
   async function readJson(response: Response) {
     try {
@@ -76,6 +131,24 @@ export default function AdminPanel({
     }
   }
 
+  async function backfillCovers() {
+    setBusy(true);
+    setMessage("Backfilling book covers...");
+    try {
+      const response = await fetch("/api/admin/covers/backfill", { method: "POST" });
+      const json = await readJson(response);
+      if (!response.ok) {
+        setMessage(typeof json.error === "string" ? json.error : JSON.stringify(json));
+        return;
+      }
+      await pollCoverBackfill();
+    } catch (error) {
+      setMessage(JSON.stringify({ error: error instanceof Error ? error.message : "Request failed" }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function upload(form: HTMLFormElement) {
     setBusy(true);
     try {
@@ -85,7 +158,10 @@ export default function AdminPanel({
       });
       const json = await readJson(response);
       setMessage(JSON.stringify(json));
-      if (response.ok) window.location.reload();
+      if (response.ok) {
+        await pollCoverBackfill();
+        window.location.reload();
+      }
     } catch (error) {
       setMessage(JSON.stringify({ error: error instanceof Error ? error.message : "Request failed" }));
     } finally {
@@ -291,6 +367,12 @@ export default function AdminPanel({
             Import CSV
           </button>
         </form>
+        <p style={{ marginTop: "0.8rem" }}>
+          <button className="btn-quiet" type="button" disabled={busy} onClick={() => void backfillCovers()}>
+            Backfill book covers
+          </button>
+        </p>
+        {coverStatus ? <p className="meta">{coverStatus}</p> : null}
       </section>
 
       <section>

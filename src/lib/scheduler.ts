@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { config } from "./config";
 import { nowIso } from "./normalize";
+import { backfillBookCovers } from "./cover-backfill";
 import { dailySyncSources, runSync, withSyncLock, type SyncSource } from "./sync";
 
 const STATE_ID = "daily";
@@ -177,8 +178,16 @@ export async function runScheduledSync(): Promise<SchedulerStatus> {
           console.error(`Scheduled ${source} sync failed`, error instanceof Error ? error.message : "unknown error");
         }
       }
+      const sourceCount = results.length;
+      const status = failed === 0 ? "success" : failed === sourceCount ? "failed" : "partial";
+      try {
+        const covers = await backfillBookCovers();
+        results.push(`covers:${covers.found} found, ${covers.stillMissing} missing`);
+      } catch (error) {
+        results.push("covers:failed");
+        console.error("Scheduled cover backfill failed", error instanceof Error ? error.message : "unknown error");
+      }
       const finishedAt = nowIso();
-      const status = failed === 0 ? "success" : failed === results.length ? "failed" : "partial";
       writeState({
         lastFinishedAt: finishedAt,
         lastStatus: status,

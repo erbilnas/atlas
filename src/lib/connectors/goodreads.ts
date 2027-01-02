@@ -1,4 +1,5 @@
 import { parseCsv, unwrapGoodreadsValue } from "../csv";
+import { COVER_BACKFILL_RUN_LIMIT } from "../cover-backfill";
 import { compactDetails, emptyDetails, serializeDetails } from "../details";
 import { clampRating, parseDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
@@ -88,7 +89,9 @@ export function goodreadsCoverUrl(isbn13: string | null): string | null {
   return `https://covers.openlibrary.org/b/isbn/${isbn13}-L.jpg?default=false`;
 }
 
-export async function importGoodreadsCsv(text: string): Promise<{ processed: number; upserted: number }> {
+export async function importGoodreadsCsv(
+  text: string,
+): Promise<{ processed: number; upserted: number; message?: string }> {
   const books = parseGoodreadsCsv(text);
   let upserted = 0;
   for (const book of books) {
@@ -132,5 +135,19 @@ export async function importGoodreadsCsv(text: string): Promise<{ processed: num
     });
     upserted += 1;
   }
-  return { processed: books.length, upserted };
+  let backfillNote = "Cover backfill started.";
+  try {
+    const { startCoverBackfillJob } = await import("../cover-backfill-job");
+    const job = startCoverBackfillJob({ limit: COVER_BACKFILL_RUN_LIMIT }, true);
+    if (job.queued) backfillNote = "Cover backfill queued.";
+    else if (!job.started) backfillNote = "Cover backfill already running.";
+  } catch (error) {
+    backfillNote = "Cover backfill failed to start.";
+    console.error("Cover backfill failed to start", error instanceof Error ? error.message : "unknown error");
+  }
+  return {
+    processed: books.length,
+    upserted,
+    message: `Imported ${upserted} books. ${backfillNote}`,
+  };
 }

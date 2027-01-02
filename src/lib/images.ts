@@ -250,7 +250,11 @@ function markImageStatus(imageId: number, status: string, hash?: string): void {
     .run();
 }
 
-export async function cacheImage(sourceUrl: string | null | undefined, source: string): Promise<number | null> {
+export async function cacheImageBytes(
+  sourceUrl: string | null | undefined,
+  source: string,
+  bytes: Buffer | null,
+): Promise<number | null> {
   if (!sourceUrl) return null;
   if (process.env.ATLAS_SKIP_IMAGE_FETCH === "1") return null;
 
@@ -260,7 +264,6 @@ export async function cacheImage(sourceUrl: string | null | undefined, source: s
 
   let imageId = existing?.id;
   try {
-    const bytes = await downloadBytes(sourceUrl);
     if (!bytes || bytes.length < 32) {
       if (imageId) markImageStatus(imageId, "failed");
       return null;
@@ -331,6 +334,14 @@ export async function cacheImage(sourceUrl: string | null | undefined, source: s
     }
     return null;
   }
+}
+
+export async function cacheImage(sourceUrl: string | null | undefined, source: string): Promise<number | null> {
+  if (!sourceUrl) return null;
+  if (process.env.ATLAS_SKIP_IMAGE_FETCH === "1") return null;
+  const existing = getDb().select().from(schema.cachedImages).where(eq(schema.cachedImages.sourceUrl, sourceUrl)).get();
+  if (existing?.status === "ready") return existing.id;
+  return cacheImageBytes(sourceUrl, source, await downloadBytes(sourceUrl));
 }
 
 export function cachedImageExists(id: number, width: number): boolean {
