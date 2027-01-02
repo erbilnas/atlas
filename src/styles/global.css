@@ -572,6 +572,7 @@ textarea {
 }
 
 .dash-stats > div {
+  min-width: 0;
   padding: 1rem 0.9rem 1.1rem;
   border-right: 1px solid var(--hairline);
 }
@@ -588,6 +589,14 @@ textarea {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .dash-stats strong {
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.2;
+  }
 }
 
 .dash-grid {
