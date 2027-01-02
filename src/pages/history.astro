@@ -148,7 +148,7 @@ const caveat = [
                     {review.highestRated.map((item) => (
                       <a href={`/item/${item.slug}`}>
                         <div class="cover">
-                          <img src={coverUrl(item.coverImageId)} alt="" />
+                          <img src={coverUrl(item.coverImageId, 200)} alt="" loading="lazy" decoding="async" />
                         </div>
                         <strong class="card-title">{item.title}</strong>
                         <div class="meta">

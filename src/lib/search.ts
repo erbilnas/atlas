@@ -58,6 +58,13 @@ export function coverSrc(coverImageId: number | null, width = 200): string {
   return coverImageId ? `/api/images/${coverImageId}?w=${width}` : "/api/images/placeholder";
 }
 
+export function coverSrcSet(coverImageId: number | null): string | undefined {
+  return coverImageId ? `${coverSrc(coverImageId, 200)} 200w, ${coverSrc(coverImageId, 400)} 400w` : undefined;
+}
+
+/** Cards sit near 132-180 CSS px, so 1x stays on 200w and 2x can pick 400w. */
+export const LIBRARY_COVER_SIZES = "(max-width: 560px) min(45vw, 200px), 160px";
+
 export function toSearchHit(item: SearchCandidate): SearchHit {
   return {
     slug: item.slug,

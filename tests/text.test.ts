@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plainText, titleCaseLabel } from "../src/lib/text";
+import { parseTagsJson, plainText, titleCaseLabel } from "../src/lib/text";
 
 describe("plainText", () => {
   it("decodes entities once and then strips tags", () => {
@@ -24,5 +24,15 @@ describe("titleCaseLabel", () => {
   it("turns slugs into readable names", () => {
     expect(titleCaseLabel("science-fiction")).toBe("Science fiction");
     expect(titleCaseLabel("returning series")).toBe("Returning series");
+  });
+});
+
+describe("parseTagsJson", () => {
+  it("returns string tags and ignores malformed JSON", () => {
+    expect(parseTagsJson(JSON.stringify(["noir", "slow"]))).toEqual(["noir", "slow"]);
+    expect(parseTagsJson("not-json")).toEqual([]);
+    expect(parseTagsJson(JSON.stringify({ tag: "noir" }))).toEqual([]);
+    expect(parseTagsJson(JSON.stringify(["noir", 3, "", "  "]))).toEqual(["noir"]);
+    expect(parseTagsJson(null)).toEqual([]);
   });
 });

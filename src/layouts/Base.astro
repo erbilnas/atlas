@@ -37,6 +37,7 @@ const links = [
     />
   </head>
   <body>
+    <a class="skip-link" href="#main">Skip to content</a>
     <header class="masthead">
       <div class="shell masthead-inner">
         <a href="/" class="wordmark" aria-current={current === "/" ? "page" : undefined}>
@@ -87,7 +88,7 @@ const links = [
         }
       </nav>
     </header>
-    <main class="shell">
+    <main class="shell" id="main">
       <slot />
     </main>
     <footer class="shell site-footer">

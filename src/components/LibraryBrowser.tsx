@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { LibraryCard } from "../lib/queries";
 import type { MediaType } from "../db/schema";
 import { statusLabel } from "../lib/labels";
+import { coverSrc, coverSrcSet, LIBRARY_COVER_SIZES } from "../lib/search";
 
 export type LibraryTab = {
   id: string;
@@ -19,10 +20,6 @@ type Props = {
   empty: string;
   initialTab?: string;
 };
-
-function coverSrc(id: number | null): string {
-  return id ? `/api/images/${id}?w=400` : "/api/images/placeholder";
-}
 
 function coverClass(mediaType: MediaType): string {
   switch (mediaType) {
@@ -199,10 +196,17 @@ export default function LibraryBrowser({
         </div>
       ) : (
         <div className="card-grid">
-          {visible.map((item) => (
+          {visible.map((item, index) => (
             <a key={item.id} href={`/item/${item.slug}`}>
               <div className={coverClass(item.mediaType)}>
-                <img src={coverSrc(item.coverImageId)} alt="" />
+                <img
+                  src={coverSrc(item.coverImageId)}
+                  srcSet={coverSrcSet(item.coverImageId)}
+                  sizes={item.coverImageId ? LIBRARY_COVER_SIZES : undefined}
+                  alt=""
+                  loading={index < 12 ? "eager" : "lazy"}
+                  decoding="async"
+                />
               </div>
               <strong className="card-title">{item.title}</strong>
               <div className="meta">{metaLine(item)}</div>

@@ -172,7 +172,7 @@ export default function UpNextBrowser({ items, seed }: Props) {
         <article className="up-next-pick">
           <a href={`/item/${picked.slug}`}>
             <div className={coverClass(picked.mediaType)}>
-              <img src={picked.coverUrl} alt="" />
+              <img src={picked.coverUrl} alt="" decoding="async" />
             </div>
           </a>
           <div>
@@ -210,7 +210,7 @@ export default function UpNextBrowser({ items, seed }: Props) {
           {candidates.map((item) => (
             <li key={item.id}>
               <a className="up-next-row" href={`/item/${item.slug}`}>
-                <img src={item.coverUrl} alt="" />
+                <img src={item.coverUrl} alt="" loading="lazy" decoding="async" />
                 <span>
                   <strong>{item.title}</strong>
                   <span className="meta">
