@@ -594,7 +594,7 @@ textarea {
 @media (max-width: 560px) {
   .dash-stats strong {
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     line-height: 1.2;
   }
 }

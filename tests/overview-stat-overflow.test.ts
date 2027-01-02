@@ -73,12 +73,12 @@ describe("overview stat overflow", () => {
   it("lets long dash-stat values wrap inside their cells", () => {
     expect(ruleBody(".dash-stats > div")).toMatch(/min-width:\s*0/);
     expect(css).toMatch(/@media \(max-width: 560px\) \{\s*\.dash-stats strong \{[^}]*white-space:\s*normal/);
-    expect(css).toMatch(/@media \(max-width: 560px\) \{\s*\.dash-stats strong \{[^}]*overflow-wrap:\s*anywhere/);
+    expect(css).toMatch(/@media \(max-width: 560px\) \{\s*\.dash-stats strong \{[^}]*overflow-wrap:\s*break-word/);
   });
 
-  it("keeps 23896 h 33 min inside its cell at 390px", async () => {
+  it.skipIf(!chromePath())("keeps 23896 h 33 min inside its cell at 390px", async () => {
     const chrome = chromePath();
-    if (!chrome) return;
+    if (!chrome) throw new Error("chrome missing");
 
     const dashCss = css.slice(css.indexOf(".dash-stats {"), css.indexOf(".dash-grid {"));
     expect(dashCss).toContain("@media (max-width: 560px)");
@@ -168,14 +168,14 @@ describe("overview stat overflow", () => {
       await sendCdp(ws, 2, "Page.enable");
       await sendCdp(ws, 3, "Page.navigate", { url: `http://127.0.0.1:${pagePort}/` });
       await new Promise((resolve) => setTimeout(resolve, 300));
-      await sendCdp(ws, 5, "Emulation.setDeviceMetricsOverride", {
+      await sendCdp(ws, 4, "Emulation.setDeviceMetricsOverride", {
         width: 390,
         height: 844,
         deviceScaleFactor: 1,
         mobile: false,
       });
 
-      const evaluated = await sendCdp(ws, 4, "Runtime.evaluate", {
+      const evaluated = await sendCdp(ws, 5, "Runtime.evaluate", {
         awaitPromise: true,
         returnByValue: true,
         expression: `(async () => {
