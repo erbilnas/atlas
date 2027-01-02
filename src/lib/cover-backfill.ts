@@ -20,7 +20,6 @@ export const COVER_MAX_BYTES = 10 * 1024 * 1024;
 export const COVER_BACKFILL_DEADLINE_MS = 8 * 60 * 1000;
 
 const USER_AGENT = "AtlasCoverBackfill/1.0 (https://atlas.erbilnas.com)";
-const TRANSIENT_BACKOFF_MS = 6 * 60 * 60 * 1000;
 const PLACEHOLDER_HASHES = new Set([
   // Open Library 1x1 GIF served when default=true and no cover exists.
   "546c5cf136073615afda5cab173feff341171a26a848cf7ce09bb8bd8b07ce89",
@@ -199,7 +198,10 @@ export function openLibraryIdCoverUrl(coverId: number): string {
 }
 
 export function nextCoverRetryAt(attempts: number, transient: boolean, now = Date.now()): string {
-  if (transient) return new Date(now + TRANSIENT_BACKOFF_MS).toISOString();
+  if (transient) {
+    const hours = attempts <= 1 ? 6 : attempts === 2 ? 12 : attempts === 3 ? 24 : 72;
+    return new Date(now + hours * 60 * 60 * 1000).toISOString();
+  }
   const days = attempts <= 1 ? 1 : attempts === 2 ? 3 : attempts === 3 ? 7 : 30;
   return new Date(now + days * 24 * 60 * 60 * 1000).toISOString();
 }
@@ -383,7 +385,13 @@ async function fetchJson(
       googleBackoffUntil = Date.now() + retryWaitMs(response.headers.get("retry-after"), 15 * 60 * 1000);
     }
     if (!response.ok) return { status: response.status, json: null };
-    return { status: response.status, json: await response.json() };
+    const bytes = await readLimited(response);
+    if (!bytes) return { status: response.status, json: null };
+    try {
+      return { status: response.status, json: JSON.parse(bytes.toString("utf8")) };
+    } catch {
+      return { status: response.status, json: null };
+    }
   } catch {
     return { status: 0, json: null };
   }
@@ -723,6 +731,19 @@ export async function backfillBookCovers(options: CoverBackfillOptions = {}): Pr
             outcome.bytes,
           );
           if (imageId) {
+            const current = getDb()
+              .select({ coverImageId: schema.mediaItems.coverImageId })
+              .from(schema.mediaItems)
+              .where(eq(schema.mediaItems.id, book.id))
+              .get();
+            if (current?.coverImageId) {
+              const ready = getDb()
+                .select({ status: schema.cachedImages.status })
+                .from(schema.cachedImages)
+                .where(eq(schema.cachedImages.id, current.coverImageId))
+                .get();
+              if (ready?.status === "ready") break;
+            }
             getDb()
               .update(schema.mediaItems)
               .set({ coverImageId: imageId, updatedAt: nowIso() })

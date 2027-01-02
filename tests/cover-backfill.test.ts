@@ -344,6 +344,8 @@ describe("cover lookup and backfill", () => {
     const skipped = await backfillBookCovers({ fetchImpl: missFetch as unknown as typeof fetch, gapMs: 0, now: Date.now() });
     expect(skipped.skippedBackoff).toBeGreaterThanOrEqual(1);
     expect(nextCoverRetryAt(1, false, Date.parse("2027-01-02T00:00:00.000Z"))).toBe("2027-01-03T00:00:00.000Z");
+    expect(nextCoverRetryAt(1, true, Date.parse("2027-01-02T00:00:00.000Z"))).toBe("2027-01-02T06:00:00.000Z");
+    expect(nextCoverRetryAt(3, true, Date.parse("2027-01-02T00:00:00.000Z"))).toBe("2027-01-03T00:00:00.000Z");
   });
 
   it("starts a background backfill job and rejects a concurrent run", async () => {
