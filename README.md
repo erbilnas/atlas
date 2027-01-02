@@ -45,6 +45,8 @@ npm run import:goodreads -- ./goodreads_export.csv
 
 You can also upload the same CSV from `/admin` after GitHub sign-in.
 
+Goodreads CSV exports do not include cover URLs. Atlas first asks Open Library for a large ISBN cover (`default=false`). Books that still have no cover are filled by a backfill job: ISBN lookup, then title and author, using Open Library Covers and the Google Books volumes API. The job runs after each CSV import, during the daily scheduler, and from the **Backfill book covers** button on `/admin`. Chosen files are stored in the existing `/api/images` cache.
+
 ### Admin import fallbacks
 
 If a datacenter IP is blocked by Cloudflare or a WAF, an authenticated admin can push source payloads directly:
@@ -61,6 +63,8 @@ Both routes require the same admin session and origin check as the Goodreads upl
 - `npm start` run the standalone Node server
 - `npm run typecheck` Astro and TypeScript checks
 - `npm test` Vitest unit tests
+- `npm run import:goodreads -- ./goodreads_export.csv` import a Goodreads CSV
+- `npm run backfill:covers` look up missing book covers
 
 ## Environment
 
@@ -97,7 +101,7 @@ Public profile identifiers have defaults in `.env.example`.
 
 ### Daily sync
 
-The standalone server runs one scheduled sync inside the app process. Defaults are HowLongToBeat, Trakt, and Steam. BoardGameGeek is included only when `BGG_API_TOKEN` is set. Goodreads stays CSV-only. Exophase and tiyatrolar stay manual because those hosts return 403 from the server.
+The standalone server runs one scheduled sync inside the app process. Defaults are HowLongToBeat, Trakt, and Steam. BoardGameGeek is included only when `BGG_API_TOKEN` is set. Goodreads stays CSV-only. After the source syncs, Atlas retries book covers that are still missing, with a per-book backoff so dead ends are not retried every day. Exophase and tiyatrolar stay manual because those hosts return 403 from the server.
 
 - `ATLAS_SYNC_SCHEDULE` defaults to on in production, including the Docker entrypoint `node ./server.mjs`. Set `off`, `false`, or `0` to disable the timer. `astro dev` and `astro preview` skip the timer unless this is explicitly set to `on`.
 - `ATLAS_SYNC_INTERVAL_HOURS` defaults to `24` and is clamped to 1 through 168.

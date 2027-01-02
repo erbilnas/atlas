@@ -1,4 +1,5 @@
 import { parseCsv, unwrapGoodreadsValue } from "../csv";
+import { backfillBookCovers } from "../cover-backfill";
 import { compactDetails, emptyDetails, serializeDetails } from "../details";
 import { clampRating, parseDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
@@ -88,7 +89,9 @@ export function goodreadsCoverUrl(isbn13: string | null): string | null {
   return `https://covers.openlibrary.org/b/isbn/${isbn13}-L.jpg?default=false`;
 }
 
-export async function importGoodreadsCsv(text: string): Promise<{ processed: number; upserted: number }> {
+export async function importGoodreadsCsv(
+  text: string,
+): Promise<{ processed: number; upserted: number; message?: string }> {
   const books = parseGoodreadsCsv(text);
   let upserted = 0;
   for (const book of books) {
@@ -132,5 +135,10 @@ export async function importGoodreadsCsv(text: string): Promise<{ processed: num
     });
     upserted += 1;
   }
-  return { processed: books.length, upserted };
+  const covers = await backfillBookCovers();
+  return {
+    processed: books.length,
+    upserted,
+    message: `Imported ${upserted} books. Cover backfill found ${covers.found}, still missing ${covers.stillMissing}.`,
+  };
 }

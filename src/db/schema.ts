@@ -208,3 +208,15 @@ export const steamPruneGuard = sqliteTable("steam_prune_guard", {
   pendingCount: integer("pending_count"),
   pendingFingerprint: text("pending_fingerprint"),
 });
+
+export const coverBackfillAttempts = sqliteTable("cover_backfill_attempts", {
+  mediaItemId: integer("media_item_id")
+    .primaryKey()
+    .references(() => mediaItems.id, { onDelete: "cascade" }),
+  attempts: integer("attempts").notNull().default(0),
+  lastAttemptAt: text("last_attempt_at"),
+  nextRetryAt: text("next_retry_at"),
+  lastResult: text("last_result"),
+  lastSource: text("last_source"),
+  chosenUrl: text("chosen_url"),
+});

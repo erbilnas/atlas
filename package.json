@@ -11,7 +11,8 @@
     "preview": "astro preview",
     "typecheck": "astro check",
     "test": "vitest run",
-    "import:goodreads": "tsx scripts/import-goodreads.ts"
+    "import:goodreads": "tsx scripts/import-goodreads.ts",
+    "backfill:covers": "tsx scripts/backfill-covers.ts"
   },
   "engines": {
     "node": ">=26"

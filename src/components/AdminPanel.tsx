@@ -76,6 +76,26 @@ export default function AdminPanel({
     }
   }
 
+  async function backfillCovers() {
+    setBusy(true);
+    setMessage("Backfilling book covers...");
+    try {
+      const response = await fetch("/api/admin/covers/backfill", { method: "POST" });
+      const json = await readJson(response);
+      if (!response.ok) {
+        setMessage(typeof json.error === "string" ? json.error : JSON.stringify(json));
+        return;
+      }
+      const found = typeof json.found === "number" ? json.found : 0;
+      const stillMissing = typeof json.stillMissing === "number" ? json.stillMissing : 0;
+      setMessage(`Found ${found} covers. ${stillMissing} still missing.`);
+    } catch (error) {
+      setMessage(JSON.stringify({ error: error instanceof Error ? error.message : "Request failed" }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function upload(form: HTMLFormElement) {
     setBusy(true);
     try {
@@ -291,6 +311,11 @@ export default function AdminPanel({
             Import CSV
           </button>
         </form>
+        <p style={{ marginTop: "0.8rem" }}>
+          <button className="btn-quiet" type="button" disabled={busy} onClick={() => void backfillCovers()}>
+            Backfill book covers
+          </button>
+        </p>
       </section>
 
       <section>
