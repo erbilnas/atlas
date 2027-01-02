@@ -13,6 +13,7 @@ interface ImportMetaEnv {
   readonly TIYATROLAR_USERNAME?: string;
   readonly STEAM_ID?: string;
   readonly STEAM_API_KEY?: string;
+  readonly GOOGLE_BOOKS_API_KEY?: string;
   readonly ATLAS_SYNC_SCHEDULE?: string;
   readonly ATLAS_SYNC_INTERVAL_HOURS?: string;
   readonly GITHUB_CLIENT_ID?: string;

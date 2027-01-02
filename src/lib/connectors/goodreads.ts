@@ -1,5 +1,5 @@
 import { parseCsv, unwrapGoodreadsValue } from "../csv";
-import { backfillBookCovers } from "../cover-backfill";
+import { COVER_BACKFILL_RUN_LIMIT } from "../cover-backfill";
 import { compactDetails, emptyDetails, serializeDetails } from "../details";
 import { clampRating, parseDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
@@ -135,10 +135,15 @@ export async function importGoodreadsCsv(
     });
     upserted += 1;
   }
-  const covers = await backfillBookCovers();
+  try {
+    const { startCoverBackfillJob } = await import("../cover-backfill-job");
+    startCoverBackfillJob({ limit: COVER_BACKFILL_RUN_LIMIT });
+  } catch (error) {
+    console.error("Cover backfill failed to start", error instanceof Error ? error.message : "unknown error");
+  }
   return {
     processed: books.length,
     upserted,
-    message: `Imported ${upserted} books. Cover backfill found ${covers.found}, still missing ${covers.stillMissing}.`,
+    message: `Imported ${upserted} books. Cover backfill started.`,
   };
 }

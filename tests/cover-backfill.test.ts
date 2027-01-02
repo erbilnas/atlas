@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { eq } from "drizzle-orm";
@@ -13,6 +15,7 @@ import {
   isPlaceholderCoverBytes,
   lookupBookCover,
   nextCoverRetryAt,
+  isGoogleBooksApiUrl,
   pickGoogleVolume,
   pickOpenLibraryDoc,
   resetCoverBackfillForTests,
@@ -20,6 +23,11 @@ import {
   titlesMatch,
   validateCoverCandidate,
 } from "../src/lib/cover-backfill";
+import {
+  resetCoverBackfillJobForTests,
+  startCoverBackfillJob,
+  waitForCoverBackfillJob,
+} from "../src/lib/cover-backfill-job";
 import { getDb, schema } from "../src/db";
 import { upsertMediaFromSource } from "../src/lib/store";
 
@@ -45,6 +53,18 @@ function imageResponse(bytes: Buffer, contentType = "image/jpeg", status = 200):
   });
 }
 
+function parsedUrl(input: RequestInfo | URL): URL | null {
+  try {
+    return new URL(String(input));
+  } catch {
+    return null;
+  }
+}
+
+function hostIs(input: RequestInfo | URL, hostname: string): boolean {
+  return parsedUrl(input)?.hostname === hostname;
+}
+
 describe("book cover matching", () => {
   it("strips series suffixes and matches Turkish titles after normalization", () => {
     expect(stripBookTitle("Afacanlar Çetesi")).toBe("Afacanlar Çetesi");
@@ -54,6 +74,9 @@ describe("book cover matching", () => {
     expect(titlesMatch("Afacanlar Çetesi", "Afacanlar Cetesi")).toBe(true);
     expect(titlesMatch("Şeker Portakalı (Zeze, #1)", "Seker Portakali")).toBe(true);
     expect(titlesMatch("Dune", "Dune Messiah")).toBe(false);
+    expect(titlesMatch("Foundation", "Foundation and Empire")).toBe(false);
+    expect(titlesMatch("Foundation 1", "Foundation 2")).toBe(false);
+    expect(titlesMatch("Foundation 1", "Foundation 1")).toBe(true);
     expect(authorsMatch("İpek Ongun", ["Ipek Ongun"])).toBe(true);
     expect(authorsMatch("Arthur C. Clarke", ["Isaac Asimov"])).toBe(false);
   });
@@ -67,6 +90,21 @@ describe("book cover matching", () => {
     ).toEqual({ coverId: 42, isbn: "9789754704447" });
     expect(
       pickOpenLibraryDoc(book, [{ title: "Puslu Kitalar Atlasi", author_name: ["Someone Else"], cover_i: 42 }]),
+    ).toBeNull();
+    expect(
+      pickOpenLibraryDoc(
+        { title: "Foundation", author: "Isaac Asimov", isbn: null, isbn13: null },
+        [
+          { title: "Foundation and Empire", author_name: ["Isaac Asimov"], cover_i: 2 },
+          { title: "Foundation", author_name: ["Isaac Asimov"], cover_i: 1 },
+        ],
+      ),
+    ).toEqual({ coverId: 1, isbn: null });
+    expect(
+      pickOpenLibraryDoc(
+        { title: "Foundation", author: "Isaac Asimov", isbn: null, isbn13: null },
+        [{ title: "Foundation and Empire", author_name: ["Isaac Asimov"], cover_i: 2 }],
+      ),
     ).toBeNull();
     expect(
       pickOpenLibraryDoc(
@@ -88,7 +126,7 @@ describe("book cover matching", () => {
       },
     ]);
     expect(google[0]?.url).toContain("https://");
-    expect(google[0]?.url).toContain("zoom=0");
+    expect(google[0]?.url).toContain("zoom=1");
     expect(enlargeGoogleCoverUrl("http://books.google.com/x?zoom=1&edge=curl")).not.toContain("edge=curl");
   });
 });
@@ -102,7 +140,7 @@ describe("cover candidate validation", () => {
   it("accepts a real JPEG with an image content type", async () => {
     const bytes = await jpeg(120, 180);
     const fetchImpl = vi.fn(async () => imageResponse(bytes));
-    await expect(validateCoverCandidate("https://covers.example/ok.jpg", fetchImpl as unknown as typeof fetch, 0)).resolves.toEqual({
+    await expect(validateCoverCandidate("https://covers.example/ok.jpg", fetchImpl as unknown as typeof fetch, 0)).resolves.toMatchObject({
       ok: true,
       url: "https://covers.example/ok.jpg",
     });
@@ -133,6 +171,39 @@ describe("cover candidate validation", () => {
       validateCoverCandidate("https://s.gr-assets.com/assets/nophoto/book/111x148.png", vi.fn() as unknown as typeof fetch, 0),
     ).resolves.toEqual({ ok: false, reason: "placeholder-url" });
   });
+
+  it("rejects the Google Books 575x750 image-not-available placeholder", async () => {
+    const placeholder = readFileSync(path.join("tests/fixtures/google-image-not-available.png"));
+    expect(isPlaceholderCoverBytes(placeholder, 575, 750)).toBe(true);
+    const fetchImpl = vi.fn(async () => imageResponse(placeholder, "image/png"));
+    await expect(
+      validateCoverCandidate("https://books.google.com/books/content?id=missing&zoom=0", fetchImpl as unknown as typeof fetch, 0),
+    ).resolves.toMatchObject({ ok: false, reason: "placeholder-bytes" });
+  });
+
+  it("aborts an oversized chunked download before the full body is buffered", async () => {
+    let pulls = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(1024 * 1024));
+        if (pulls >= 20) controller.close();
+      },
+    });
+    const fetchImpl = vi.fn(async () => new Response(stream, { status: 200, headers: { "content-type": "image/jpeg" } }));
+    await expect(
+      validateCoverCandidate("https://covers.example/huge.jpg", fetchImpl as unknown as typeof fetch, 0),
+    ).resolves.toEqual({ ok: false, reason: "fetch-failed" });
+    expect(pulls).toBeLessThan(20);
+    expect(pulls).toBeGreaterThan(10);
+  });
+
+  it("requires HTTPS on cover redirects", async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 302, headers: { location: "ftp://covers.example/x.jpg" } }));
+    await expect(
+      validateCoverCandidate("https://covers.example/start.jpg", fetchImpl as unknown as typeof fetch, 0),
+    ).resolves.toEqual({ ok: false, reason: "fetch-failed" });
+  });
 });
 
 describe("cover lookup and backfill", () => {
@@ -140,20 +211,60 @@ describe("cover lookup and backfill", () => {
     vi.unstubAllGlobals();
     process.env.ATLAS_SKIP_IMAGE_FETCH = "1";
     resetCoverBackfillForTests();
+    resetCoverBackfillJobForTests();
+  });
+
+  it("does not treat an Open Library query containing googleapis.com as Google backoff", async () => {
+    expect(isGoogleBooksApiUrl("https://openlibrary.org/search.json?title=googleapis.com")).toBe(false);
+    expect(isGoogleBooksApiUrl("https://www.googleapis.com/books/v1/volumes?q=isbn:1")).toBe(true);
+
+    const google429 = vi.fn(async (input: RequestInfo | URL) => {
+      if (hostIs(input, "www.googleapis.com")) return jsonResponse({ error: "quota" }, 429);
+      return new Response(null, { status: 404 });
+    });
+    await lookupBookCover(
+      { title: "Quota Book", author: "A Writer", isbn: "9780000000002", isbn13: "9780000000002" },
+      google429 as unknown as typeof fetch,
+      0,
+    );
+
+    const seen: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      seen.push(String(input));
+      const parsed = parsedUrl(input);
+      if (parsed?.hostname === "openlibrary.org" && parsed.pathname === "/search.json") {
+        return jsonResponse({ docs: [] });
+      }
+      if (parsed?.hostname === "www.googleapis.com") return jsonResponse({ error: "quota" }, 429);
+      return new Response(null, { status: 404 });
+    });
+    const outcome = await lookupBookCover(
+      { title: "Notes on googleapis.com", author: "A Writer", isbn: null, isbn13: null },
+      fetchImpl as unknown as typeof fetch,
+      0,
+    );
+    expect(seen.some((url) => parsedUrl(url)?.hostname === "openlibrary.org")).toBe(true);
+    expect(outcome.kind).not.toBe("found");
   });
 
   it("falls back from a missing ISBN cover to a title and author match", async () => {
     const cover = await jpeg(200, 300);
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("covers.openlibrary.org/b/isbn/9780000000002")) return new Response(null, { status: 404 });
-      if (url.includes("googleapis.com/books")) return jsonResponse({ items: [] });
-      if (url.includes("openlibrary.org/search.json")) {
+      const parsed = parsedUrl(input);
+      if (parsed?.hostname === "covers.openlibrary.org" && parsed.pathname.includes("/b/isbn/9780000000002")) {
+        return new Response(null, { status: 404 });
+      }
+      if (parsed?.hostname === "www.googleapis.com" && parsed.pathname.startsWith("/books/")) {
+        return jsonResponse({ items: [] });
+      }
+      if (parsed?.hostname === "openlibrary.org" && parsed.pathname === "/search.json") {
         return jsonResponse({
           docs: [{ title: "The Left Hand of Darkness", author_name: ["Ursula K. Le Guin"], cover_i: 99 }],
         });
       }
-      if (url.includes("covers.openlibrary.org/b/id/99-L.jpg")) return imageResponse(cover);
+      if (parsed?.hostname === "covers.openlibrary.org" && parsed.pathname.includes("/b/id/99-L.jpg")) {
+        return imageResponse(cover);
+      }
       return new Response(null, { status: 404 });
     });
 
@@ -174,14 +285,16 @@ describe("cover lookup and backfill", () => {
     process.env.ATLAS_SKIP_IMAGE_FETCH = "0";
     const cover = await jpeg(180, 260);
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("openlibrary.org/search.json")) {
+      const parsed = parsedUrl(input);
+      if (parsed?.hostname === "openlibrary.org" && parsed.pathname === "/search.json") {
         return jsonResponse({
           docs: [{ title: "Nutuk", author_name: ["Mustafa Kemal"], cover_i: 77 }],
         });
       }
-      if (url.includes("googleapis.com/books")) return jsonResponse({ items: [] });
-      if (url.includes("covers.openlibrary.org")) return imageResponse(cover);
+      if (parsed?.hostname === "www.googleapis.com" && parsed.pathname.startsWith("/books/")) {
+        return jsonResponse({ items: [] });
+      }
+      if (parsed?.hostname === "covers.openlibrary.org") return imageResponse(cover);
       return new Response(null, { status: 404 });
     });
     vi.stubGlobal("fetch", fetchImpl);
@@ -212,8 +325,9 @@ describe("cover lookup and backfill", () => {
       externalId: "cover-backfill-missing",
     });
     const missFetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("search.json") || url.includes("googleapis.com")) return jsonResponse({ docs: [], items: [] });
+      if (hostIs(input, "openlibrary.org") || hostIs(input, "www.googleapis.com")) {
+        return jsonResponse({ docs: [], items: [] });
+      }
       return new Response(null, { status: 404 });
     });
     vi.stubGlobal("fetch", missFetch);
@@ -230,5 +344,94 @@ describe("cover lookup and backfill", () => {
     const skipped = await backfillBookCovers({ fetchImpl: missFetch as unknown as typeof fetch, gapMs: 0, now: Date.now() });
     expect(skipped.skippedBackoff).toBeGreaterThanOrEqual(1);
     expect(nextCoverRetryAt(1, false, Date.parse("2027-01-02T00:00:00.000Z"))).toBe("2027-01-03T00:00:00.000Z");
+  });
+
+  it("starts a background backfill job and rejects a concurrent run", async () => {
+    const first = startCoverBackfillJob({ force: true, gapMs: 0 });
+    const second = startCoverBackfillJob({ force: true, gapMs: 0 });
+    expect(first.started).toBe(true);
+    expect(second.started).toBe(false);
+    const finished = await waitForCoverBackfillJob();
+    expect(finished.running).toBe(false);
+    expect(finished.found).toBe(0);
+  });
+
+  it("does not mark books when Google returns 429 and prefers never-attempted books", async () => {
+    process.env.ATLAS_SKIP_IMAGE_FETCH = "0";
+    const olderId = await upsertMediaFromSource({
+      mediaType: "book",
+      title: "Older Missing Book",
+      subtitle: "Author A",
+      status: "backlog",
+      primarySource: "goodreads",
+      source: "goodreads",
+      externalId: "cover-order-older",
+    });
+    const newerId = await upsertMediaFromSource({
+      mediaType: "book",
+      title: "Never Attempted Book",
+      subtitle: "Author B",
+      status: "backlog",
+      primarySource: "goodreads",
+      source: "goodreads",
+      externalId: "cover-order-newer",
+    });
+    getDb()
+      .insert(schema.coverBackfillAttempts)
+      .values({
+        mediaItemId: olderId,
+        attempts: 1,
+        lastAttemptAt: "2026-01-01T00:00:00.000Z",
+        nextRetryAt: "2026-01-02T00:00:00.000Z",
+        lastResult: "missing",
+      })
+      .run();
+
+    const seenTitles: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const parsed = parsedUrl(input);
+      if (parsed?.hostname === "openlibrary.org") {
+        seenTitles.push(parsed.searchParams.get("title") ?? "");
+        return jsonResponse({ docs: [] });
+      }
+      if (parsed?.hostname === "www.googleapis.com") return jsonResponse({ error: "quota" }, 429);
+      return new Response(null, { status: 404 });
+    });
+    const result = await backfillBookCovers({
+      force: true,
+      limit: 1,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      gapMs: 0,
+    });
+    expect(result.processed).toBe(1);
+    expect(seenTitles[0]).toBe("Never Attempted Book");
+    const newerAttempt = getDb()
+      .select()
+      .from(schema.coverBackfillAttempts)
+      .where(eq(schema.coverBackfillAttempts.mediaItemId, newerId))
+      .get();
+    expect(newerAttempt).toBeUndefined();
+  });
+
+  it("leaves an existing ready cover unchanged", async () => {
+    process.env.ATLAS_SKIP_IMAGE_FETCH = "0";
+    const cover = await jpeg(160, 240);
+    const fetchImpl = vi.fn(async () => imageResponse(cover));
+    vi.stubGlobal("fetch", fetchImpl);
+    const mediaItemId = await upsertMediaFromSource({
+      mediaType: "book",
+      title: "Already Covered",
+      subtitle: "Author",
+      status: "completed",
+      primarySource: "goodreads",
+      source: "goodreads",
+      externalId: "cover-existing",
+      coverUrl: "https://covers.example/existing.jpg",
+    });
+    const before = getDb().select().from(schema.mediaItems).where(eq(schema.mediaItems.id, mediaItemId)).get();
+    expect(before?.coverImageId).toBeTruthy();
+    await backfillBookCovers({ force: true, fetchImpl: fetchImpl as unknown as typeof fetch, gapMs: 0 });
+    const after = getDb().select().from(schema.mediaItems).where(eq(schema.mediaItems.id, mediaItemId)).get();
+    expect(after?.coverImageId).toBe(before?.coverImageId);
   });
 });

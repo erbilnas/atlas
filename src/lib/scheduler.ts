@@ -178,6 +178,8 @@ export async function runScheduledSync(): Promise<SchedulerStatus> {
           console.error(`Scheduled ${source} sync failed`, error instanceof Error ? error.message : "unknown error");
         }
       }
+      const sourceCount = results.length;
+      const status = failed === 0 ? "success" : failed === sourceCount ? "failed" : "partial";
       try {
         const covers = await backfillBookCovers();
         results.push(`covers:${covers.found} found, ${covers.stillMissing} missing`);
@@ -186,7 +188,6 @@ export async function runScheduledSync(): Promise<SchedulerStatus> {
         console.error("Scheduled cover backfill failed", error instanceof Error ? error.message : "unknown error");
       }
       const finishedAt = nowIso();
-      const status = failed === 0 ? "success" : failed === results.length ? "failed" : "partial";
       writeState({
         lastFinishedAt: finishedAt,
         lastStatus: status,

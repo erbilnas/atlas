@@ -45,7 +45,7 @@ npm run import:goodreads -- ./goodreads_export.csv
 
 You can also upload the same CSV from `/admin` after GitHub sign-in.
 
-Goodreads CSV exports do not include cover URLs. Atlas first asks Open Library for a large ISBN cover (`default=false`). Books that still have no cover are filled by a backfill job: ISBN lookup, then title and author, using Open Library Covers and the Google Books volumes API. The job runs after each CSV import, during the daily scheduler, and from the **Backfill book covers** button on `/admin`. Chosen files are stored in the existing `/api/images` cache.
+Goodreads CSV exports do not include cover URLs. Atlas first asks Open Library for a large ISBN cover (`default=false`). Books that still have no cover are filled by a backfill job: ISBN lookup, then title and author, using Open Library Covers and the Google Books volumes API. The job starts after each CSV import, runs during the daily scheduler, and can be started from the **Backfill book covers** button on `/admin`. Admin and import runs happen in the background; `/admin` shows found and still-missing counts when the job finishes. Chosen files are stored in the existing `/api/images` cache.
 
 ### Admin import fallbacks
 
@@ -94,6 +94,7 @@ Optional source credentials:
 - `TRAKT_CLIENT_SECRET` for Trakt OAuth. Register the callback URL `https://atlas.erbilnas.com/api/admin/trakt/callback` on the Trakt app, then connect from `/admin`.
 - `BGG_API_TOKEN`
 - `STEAM_API_KEY` for the owned Steam library. `STEAM_ID` defaults to `76561198056922244`. Wishlist and store metadata still sync without a key.
+- `GOOGLE_BOOKS_API_KEY` is optional. Cover backfill uses the keyless Google Books quota when it is unset.
 
 Trakt OAuth tokens are encrypted at rest in SQLite with AES-256-GCM. The public `/users/:username/*` endpoints remain the fallback until an admin connects Trakt.
 

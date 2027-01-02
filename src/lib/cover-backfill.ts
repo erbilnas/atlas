@@ -4,9 +4,10 @@ import sharp from "sharp";
 import { getDb, schema } from "../db";
 import { parseDetailsJson } from "./details";
 import { retryWaitMs, sleep } from "./http";
-import { cacheImage, isSafeRemoteImageUrl } from "./images";
+import { cacheImageBytes, isSafeRemoteImageUrl } from "./images";
 import { nowIso } from "./normalize";
 import { foldSearchTitle } from "./search";
+import { config } from "./config";
 
 export const COVER_BACKFILL_RUN_LIMIT = 50;
 export const COVER_BACKFILL_ADMIN_LIMIT = 150;
@@ -16,12 +17,19 @@ export const COVER_REQUEST_GAP_MS = 300;
 export const COVER_FETCH_TIMEOUT_MS = 15000;
 export const COVER_MAX_REDIRECTS = 5;
 export const COVER_MAX_BYTES = 10 * 1024 * 1024;
+export const COVER_BACKFILL_DEADLINE_MS = 8 * 60 * 1000;
 
 const USER_AGENT = "AtlasCoverBackfill/1.0 (https://atlas.erbilnas.com)";
 const TRANSIENT_BACKOFF_MS = 6 * 60 * 60 * 1000;
 const PLACEHOLDER_HASHES = new Set([
   // Open Library 1x1 GIF served when default=true and no cover exists.
   "546c5cf136073615afda5cab173feff341171a26a848cf7ce09bb8bd8b07ce89",
+  // Google Books "image not available" PNG, 575x750.
+  "3efa8c43e5b4348f303a528c81adf435f0111ea752fe9f0f6241478b60987fa6",
+  // Google Books "image not available" PNG, 128x170.
+  "e3f8c414b288cbdf4e6d1e00eb6d3826157d10a5b5628b9318f726ea490eca12",
+  // Google Books no_cover_thumb.gif.
+  "305258b7a68f517acea36217b67323a1a763d15e6d3a53e91f83858a4252f181",
 ]);
 const PLACEHOLDER_URL_MARKERS = [
   "nophoto",
@@ -39,6 +47,7 @@ export type CoverBackfillOptions = {
   fetchImpl?: typeof fetch;
   now?: number;
   gapMs?: number;
+  deadlineMs?: number;
 };
 
 export type CoverBackfillResult = {
@@ -70,9 +79,10 @@ type HttpBytes = {
 };
 
 type LookupOutcome =
-  | { kind: "found"; url: string; source: string }
+  | { kind: "found"; url: string; source: string; bytes: Buffer }
   | { kind: "missing" }
-  | { kind: "transient"; reason: string };
+  | { kind: "transient"; reason: string }
+  | { kind: "deferred"; reason: string };
 
 let lastRequestAt = 0;
 let googleBackoffUntil = 0;
@@ -108,20 +118,35 @@ export function isbnLookupKeys(book: CoverLookupBook): string[] {
   return [...new Set(keys)];
 }
 
+export function titleVolumeNumber(title: string): string | null {
+  const folded = foldBookText(title);
+  const match = folded.match(/(?:^|\s)(?:vol(?:ume)?|book|cilt|kitap|#)?\s*([1-9])\s*$/);
+  return match?.[1] ?? null;
+}
+
+function volumesAgree(left: string, right: string): boolean {
+  const a = titleVolumeNumber(left);
+  const b = titleVolumeNumber(right);
+  if (a && b) return a === b;
+  return true;
+}
+
 export function titlesMatch(left: string, right: string): boolean {
   const a = foldBookText(stripBookTitle(left));
   const b = foldBookText(stripBookTitle(right));
+  return Boolean(a && b && a === b && volumesAgree(left, right));
+}
+
+export function titlesLooselyMatch(left: string, right: string): boolean {
+  if (titlesMatch(left, right)) return true;
+  const a = foldBookText(stripBookTitle(left));
+  const b = foldBookText(stripBookTitle(right));
   if (!a || !b) return false;
-  if (a === b) return true;
-  if (a.startsWith(b) || b.startsWith(a)) {
-    const shorter = a.length < b.length ? a : b;
-    return shorter.length >= 8;
-  }
-  const aTokens = new Set(a.split(" ").filter((token) => token.length > 1));
-  const bTokens = b.split(" ").filter((token) => token.length > 1);
-  if (aTokens.size === 0 || bTokens.length === 0) return false;
-  const overlap = bTokens.filter((token) => aTokens.has(token)).length;
-  return overlap >= Math.min(aTokens.size, bTokens.length) && overlap >= 2;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  if (shorter.length < 8 || !longer.startsWith(shorter)) return false;
+  if (!volumesAgree(left, right)) return false;
+  return /^[\s]*[:\-–—(,]/.test(longer.slice(shorter.length));
 }
 
 export function authorsMatch(bookAuthor: string | null | undefined, candidateAuthors: string[]): boolean {
@@ -148,6 +173,7 @@ export function isPlaceholderCoverBytes(bytes: Buffer, width?: number | null, he
   const hash = createHash("sha256").update(bytes).digest("hex");
   if (PLACEHOLDER_HASHES.has(hash)) return true;
   if ((width ?? 0) > 0 && (height ?? 0) > 0 && (width! < COVER_MIN_WIDTH || height! < COVER_MIN_HEIGHT)) return true;
+  if (width === 575 && height === 750 && bytes.length < 20_000) return true;
   return false;
 }
 
@@ -156,7 +182,8 @@ export function enlargeGoogleCoverUrl(url: string): string {
     const parsed = new URL(url);
     parsed.protocol = "https:";
     parsed.searchParams.delete("edge");
-    if (parsed.searchParams.get("zoom") === "1") parsed.searchParams.set("zoom", "0");
+    parsed.searchParams.set("zoom", "1");
+    if (!parsed.searchParams.get("w")) parsed.searchParams.set("w", "400");
     return parsed.toString();
   } catch {
     return url.replace(/^http:\/\//, "https://");
@@ -175,6 +202,19 @@ export function nextCoverRetryAt(attempts: number, transient: boolean, now = Dat
   if (transient) return new Date(now + TRANSIENT_BACKOFF_MS).toISOString();
   const days = attempts <= 1 ? 1 : attempts === 2 ? 3 : attempts === 3 ? 7 : 30;
   return new Date(now + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function urlHostname(url: string): string | null {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function isGoogleBooksApiUrl(url: string): boolean {
+  const host = urlHostname(url);
+  return host === "www.googleapis.com" || host === "googleapis.com";
 }
 
 export function sniffImageMime(bytes: Buffer): string | null {
@@ -227,9 +267,45 @@ async function fetchWithRetry(
 async function readLimited(response: Response): Promise<Buffer | null> {
   const declared = Number(response.headers.get("content-length") ?? "");
   if (Number.isFinite(declared) && declared > COVER_MAX_BYTES) return null;
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > COVER_MAX_BYTES) return null;
-  return bytes;
+  if (!response.body) {
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > COVER_MAX_BYTES) return null;
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > COVER_MAX_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks);
+}
+
+function httpsRedirectUrl(location: string, current: string): string | null {
+  try {
+    const next = new URL(location, current);
+    if (next.protocol === "http:") next.protocol = "https:";
+    if (next.protocol !== "https:") return null;
+    return next.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function googleBooksApiUrl(query: string): string {
+  const url = new URL("https://www.googleapis.com/books/v1/volumes");
+  url.searchParams.set("q", query);
+  url.searchParams.set("maxResults", "5");
+  const key = config.googleBooksApiKey();
+  if (key) url.searchParams.set("key", key);
+  return url.toString();
 }
 
 export async function fetchCoverBytes(
@@ -249,7 +325,9 @@ export async function fetchCoverBytes(
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
       if (!location || hop === COVER_MAX_REDIRECTS) return null;
-      current = new URL(location, current).toString();
+      const next = httpsRedirectUrl(location, current);
+      if (!next) return null;
+      current = next;
       continue;
     }
     const bytes = await readLimited(response);
@@ -268,7 +346,7 @@ export async function validateCoverCandidate(
   url: string,
   fetchImpl: typeof fetch = fetch,
   gapMs = COVER_REQUEST_GAP_MS,
-): Promise<{ ok: true; url: string } | { ok: false; reason: string }> {
+): Promise<{ ok: true; url: string; bytes: Buffer } | { ok: false; reason: string }> {
   if (isPlaceholderCoverUrl(url)) return { ok: false, reason: "placeholder-url" };
   const fetched = await fetchCoverBytes(url, fetchImpl, gapMs);
   if (!fetched) return { ok: false, reason: "fetch-failed" };
@@ -284,7 +362,7 @@ export async function validateCoverCandidate(
     const height = meta.height ?? 0;
     if (width < COVER_MIN_WIDTH || height < COVER_MIN_HEIGHT) return { ok: false, reason: "dimensions" };
     if (isPlaceholderCoverBytes(fetched.bytes, width, height)) return { ok: false, reason: "placeholder-bytes" };
-    return { ok: true, url: fetched.url };
+    return { ok: true, url: fetched.url, bytes: fetched.bytes };
   } catch {
     return { ok: false, reason: "decode" };
   }
@@ -294,13 +372,14 @@ async function fetchJson(
   url: string,
   fetchImpl: typeof fetch,
   gapMs: number,
+  isGoogle = false,
 ): Promise<{ status: number; json: unknown } | { status: number; json: null }> {
-  if (url.includes("googleapis.com") && Date.now() < googleBackoffUntil) {
+  if (isGoogle && Date.now() < googleBackoffUntil) {
     return { status: 429, json: null };
   }
   try {
     const response = await fetchWithRetry(url, fetchImpl, gapMs, "application/json");
-    if (url.includes("googleapis.com") && response.status === 429) {
+    if (isGoogle && response.status === 429) {
       googleBackoffUntil = Date.now() + retryWaitMs(response.headers.get("retry-after"), 15 * 60 * 1000);
     }
     if (!response.ok) return { status: response.status, json: null };
@@ -320,55 +399,73 @@ function stringList(value: unknown): string[] {
   return value.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0);
 }
 
+function openLibraryHit(doc: Record<string, unknown>): { coverId: number | null; isbn: string | null } | null {
+  const coverId = typeof doc.cover_i === "number" ? doc.cover_i : null;
+  const isbn = stringList(doc.isbn).map(normalizeIsbn).find((value) => value) ?? null;
+  if (!coverId && !isbn) return null;
+  return { coverId, isbn };
+}
+
+function googleCoverCandidate(info: Record<string, unknown>): CoverCandidate | null {
+  const links = asRecord(info.imageLinks);
+  if (!links) return null;
+  for (const key of ["extraLarge", "large", "medium", "small", "thumbnail", "smallThumbnail"]) {
+    const raw = links[key];
+    if (typeof raw !== "string" || !raw) continue;
+    return { url: enlargeGoogleCoverUrl(raw), source: "google" };
+  }
+  return null;
+}
+
 export function pickOpenLibraryDoc(
   book: CoverLookupBook,
   docs: unknown[],
 ): { coverId: number | null; isbn: string | null } | null {
+  const exact: Array<{ coverId: number | null; isbn: string | null }> = [];
+  const loose: Array<{ coverId: number | null; isbn: string | null }> = [];
   for (const entry of docs) {
     const doc = asRecord(entry);
     if (!doc) continue;
     const title = typeof doc.title === "string" ? doc.title : "";
     const authors = stringList(doc.author_name);
-    if (!titlesMatch(book.title, title)) continue;
     if (!authorsMatch(book.author, authors)) continue;
-    const coverId = typeof doc.cover_i === "number" ? doc.cover_i : null;
-    const isbn = stringList(doc.isbn).map(normalizeIsbn).find((value) => value) ?? null;
-    if (coverId || isbn) return { coverId, isbn };
+    const hit = openLibraryHit(doc);
+    if (!hit) continue;
+    if (titlesMatch(book.title, title)) exact.push(hit);
+    else if (titlesLooselyMatch(book.title, title)) loose.push(hit);
   }
-  return null;
+  if (exact[0]) return exact[0];
+  return loose.length === 1 ? loose[0]! : null;
 }
 
 export function pickGoogleVolume(book: CoverLookupBook, items: unknown[]): CoverCandidate[] {
-  const candidates: CoverCandidate[] = [];
+  const exact: CoverCandidate[] = [];
+  const loose: CoverCandidate[] = [];
   for (const entry of items) {
     const item = asRecord(entry);
     const info = asRecord(item?.volumeInfo);
     if (!info) continue;
     const title = typeof info.title === "string" ? info.title : "";
     const authors = stringList(info.authors);
-    if (!titlesMatch(book.title, title)) continue;
     if (!authorsMatch(book.author, authors)) continue;
-    const links = asRecord(info.imageLinks);
-    if (!links) continue;
-    for (const key of ["extraLarge", "large", "medium", "small", "thumbnail", "smallThumbnail"]) {
-      const raw = links[key];
-      if (typeof raw !== "string" || !raw) continue;
-      candidates.push({ url: enlargeGoogleCoverUrl(raw), source: "google" });
-      break;
-    }
+    const candidate = googleCoverCandidate(info);
+    if (!candidate) continue;
+    if (titlesMatch(book.title, title)) exact.push(candidate);
+    else if (titlesLooselyMatch(book.title, title)) loose.push(candidate);
   }
-  return candidates;
+  if (exact.length > 0) return exact;
+  return loose.length === 1 ? loose : [];
 }
 
 async function firstValid(
   urls: CoverCandidate[],
   fetchImpl: typeof fetch,
   gapMs: number,
-): Promise<{ url: string; source: string } | { transient: true } | null> {
+): Promise<{ url: string; source: string; bytes: Buffer } | { transient: true } | null> {
   let sawTransient = false;
   for (const candidate of urls) {
     const checked = await validateCoverCandidate(candidate.url, fetchImpl, gapMs);
-    if (checked.ok) return { url: checked.url, source: candidate.source };
+    if (checked.ok) return { url: checked.url, source: candidate.source, bytes: checked.bytes };
     if (checked.reason === "transient") sawTransient = true;
   }
   return sawTransient ? { transient: true } : null;
@@ -385,22 +482,31 @@ export async function lookupBookCover(
     source: "openlibrary",
   }));
   const olIsbnHit = await firstValid(isbnCandidates, fetchImpl, gapMs);
-  if (olIsbnHit && "url" in olIsbnHit) return { kind: "found", url: olIsbnHit.url, source: olIsbnHit.source };
+  if (olIsbnHit && "url" in olIsbnHit) {
+    return { kind: "found", url: olIsbnHit.url, source: olIsbnHit.source, bytes: olIsbnHit.bytes };
+  }
 
   let isbnTransient = Boolean(olIsbnHit && "transient" in olIsbnHit);
+  let googleDeferred = false;
   for (const isbn of isbnKeys) {
-    const google = await fetchJson(
-      `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(`isbn:${isbn}`)}&maxResults=5`,
-      fetchImpl,
-      gapMs,
-    );
-    if (google.status === 429 || google.status === 503 || google.status === 0) {
+    if (Date.now() < googleBackoffUntil) {
+      googleDeferred = true;
+      break;
+    }
+    const google = await fetchJson(googleBooksApiUrl(`isbn:${isbn}`), fetchImpl, gapMs, true);
+    if (google.status === 429) {
+      googleDeferred = true;
+      break;
+    }
+    if (google.status === 503 || google.status === 0) {
       isbnTransient = true;
       continue;
     }
     const items = Array.isArray(asRecord(google.json)?.items) ? (asRecord(google.json)!.items as unknown[]) : [];
     const googleHit = await firstValid(pickGoogleVolume({ ...book, isbn, isbn13: isbn }, items), fetchImpl, gapMs);
-    if (googleHit && "url" in googleHit) return { kind: "found", url: googleHit.url, source: googleHit.source };
+    if (googleHit && "url" in googleHit) {
+      return { kind: "found", url: googleHit.url, source: googleHit.source, bytes: googleHit.bytes };
+    }
     if (googleHit && "transient" in googleHit) isbnTransient = true;
   }
   const queryTitle = stripBookTitle(book.title);
@@ -427,23 +533,27 @@ export async function lookupBookCover(
   if (olMatch?.isbn) titleCandidates.push({ url: openLibraryIsbnCoverUrl(olMatch.isbn), source: "openlibrary" });
 
   const googleQuery = queryAuthor ? `intitle:${queryTitle} inauthor:${queryAuthor}` : `intitle:${queryTitle}`;
-  const google = await fetchJson(
-    `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(googleQuery)}&maxResults=5`,
-    fetchImpl,
-    gapMs,
-  );
-  if (google.status === 429 || google.status === 503) {
-    const titleHit = await firstValid(titleCandidates, fetchImpl, gapMs);
-    if (titleHit && "url" in titleHit) return { kind: "found", url: titleHit.url, source: titleHit.source };
-    return { kind: "transient", reason: "google-search" };
+  let googleStatus = 0;
+  if (Date.now() < googleBackoffUntil) {
+    googleDeferred = true;
+  } else {
+    const google = await fetchJson(googleBooksApiUrl(googleQuery), fetchImpl, gapMs, true);
+    googleStatus = google.status;
+    if (google.status === 429) {
+      googleDeferred = true;
+    } else if (google.status !== 503) {
+      const googleItems = Array.isArray(asRecord(google.json)?.items) ? (asRecord(google.json)!.items as unknown[]) : [];
+      titleCandidates.push(...pickGoogleVolume(book, googleItems));
+    }
   }
-  const googleItems = Array.isArray(asRecord(google.json)?.items) ? (asRecord(google.json)!.items as unknown[]) : [];
-  titleCandidates.push(...pickGoogleVolume(book, googleItems));
 
   const titleHit = await firstValid(titleCandidates, fetchImpl, gapMs);
-  if (titleHit && "url" in titleHit) return { kind: "found", url: titleHit.url, source: titleHit.source };
+  if (titleHit && "url" in titleHit) {
+    return { kind: "found", url: titleHit.url, source: titleHit.source, bytes: titleHit.bytes };
+  }
   if (titleHit && "transient" in titleHit) return { kind: "transient", reason: "title-cover" };
-  if (isbnTransient || google.status === 0) return { kind: "transient", reason: "lookup-transient" };
+  if (googleDeferred) return { kind: "deferred", reason: "google-429" };
+  if (isbnTransient || googleStatus === 0 || googleStatus === 503) return { kind: "transient", reason: "lookup-transient" };
   return { kind: "missing" };
 }
 
@@ -568,8 +678,18 @@ export async function backfillBookCovers(options: CoverBackfillOptions = {}): Pr
     return Date.parse(attempt.nextRetryAt) <= now;
   });
   skippedBackoff = missing.length - eligible.length;
+  eligible.sort((left, right) => {
+    const leftAt = readAttempt(left.id)?.lastAttemptAt;
+    const rightAt = readAttempt(right.id)?.lastAttemptAt;
+    if (!leftAt && !rightAt) return left.id - right.id;
+    if (!leftAt) return -1;
+    if (!rightAt) return 1;
+    return Date.parse(leftAt) - Date.parse(rightAt);
+  });
   const batch = eligible.slice(0, Math.max(0, limit));
   let found = 0;
+  let processed = 0;
+  const deadline = now + (options.deadlineMs ?? COVER_BACKFILL_DEADLINE_MS);
 
   if (process.env.ATLAS_SKIP_IMAGE_FETCH === "1" && !options.fetchImpl) {
     return {
@@ -583,6 +703,8 @@ export async function backfillBookCovers(options: CoverBackfillOptions = {}): Pr
   }
 
   for (const book of batch) {
+    if (Date.now() > deadline) break;
+    processed += 1;
     const lookup = bookLookupFromRow({
       title: book.title,
       subtitle: book.subtitle,
@@ -595,7 +717,11 @@ export async function backfillBookCovers(options: CoverBackfillOptions = {}): Pr
       const outcome = await lookupBookCover(lookup, fetchImpl, gapMs);
       switch (outcome.kind) {
         case "found": {
-          const imageId = await cacheImage(outcome.url, outcome.source === "google" ? "manual" : "goodreads");
+          const imageId = await cacheImageBytes(
+            outcome.url,
+            outcome.source === "google" ? "manual" : "goodreads",
+            outcome.bytes,
+          );
           if (imageId) {
             getDb()
               .update(schema.mediaItems)
@@ -639,6 +765,8 @@ export async function backfillBookCovers(options: CoverBackfillOptions = {}): Pr
             now: nowStamp,
           });
           break;
+        case "deferred":
+          break;
         default: {
           const exhaustive: never = outcome;
           throw new Error(`Unhandled cover lookup: ${exhaustive}`);
@@ -656,12 +784,12 @@ export async function backfillBookCovers(options: CoverBackfillOptions = {}): Pr
 
   const stillMissing = countBooksMissingCovers();
   return {
-    processed: batch.length,
+    processed,
     found,
     stillMissing,
     skippedBackoff,
-    remaining: Math.max(0, eligible.length - batch.length),
-    capped: eligible.length > batch.length,
+    remaining: Math.max(0, eligible.length - processed),
+    capped: eligible.length > processed,
   };
 }
 

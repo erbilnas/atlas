@@ -1,23 +1,31 @@
 import type { APIRoute } from "astro";
 import { requireAdmin } from "../../../../lib/auth";
-import { COVER_BACKFILL_ADMIN_LIMIT, backfillBookCovers } from "../../../../lib/cover-backfill";
-import { isSyncRunning, withSyncLock } from "../../../../lib/sync";
+import { COVER_BACKFILL_ADMIN_LIMIT } from "../../../../lib/cover-backfill";
+import {
+  adminCoverBackfillCoolingDown,
+  getCoverBackfillJobStatus,
+  startCoverBackfillJob,
+} from "../../../../lib/cover-backfill-job";
+
+export const GET: APIRoute = async ({ request }) => {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
+  return Response.json(getCoverBackfillJobStatus());
+};
 
 export const POST: APIRoute = async ({ request }) => {
   const denied = requireAdmin(request, true);
   if (denied) return denied;
-  if (isSyncRunning()) {
-    return Response.json({ error: "A sync is already running" }, { status: 409 });
+  if (getCoverBackfillJobStatus().running) {
+    return Response.json({ error: "A cover backfill is already running" }, { status: 409 });
+  }
+  if (adminCoverBackfillCoolingDown()) {
+    return Response.json({ error: "Cover backfill is cooling down" }, { status: 429 });
   }
 
-  const result = await withSyncLock(() => backfillBookCovers({ force: true, limit: COVER_BACKFILL_ADMIN_LIMIT }));
-  return Response.json({
-    status: "success",
-    processed: result.processed,
-    found: result.found,
-    stillMissing: result.stillMissing,
-    skippedBackoff: result.skippedBackoff,
-    remaining: result.remaining,
-    capped: result.capped,
-  });
+  const started = startCoverBackfillJob({ force: true, limit: COVER_BACKFILL_ADMIN_LIMIT });
+  if (!started.started) {
+    return Response.json({ error: "A cover backfill is already running" }, { status: 409 });
+  }
+  return Response.json({ status: "accepted", ...started.status }, { status: 202 });
 };
