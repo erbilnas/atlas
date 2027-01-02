@@ -21,9 +21,11 @@ import {
   pickOpenLibraryDoc,
   resetCoverBackfillForTests,
   stripBookTitle,
+  titlesLooselyMatch,
   titlesMatch,
   validateCoverCandidate,
 } from "../src/lib/cover-backfill";
+import { importGoodreadsCsv } from "../src/lib/connectors/goodreads";
 import {
   resetCoverBackfillJobForTests,
   startCoverBackfillJob,
@@ -78,6 +80,11 @@ describe("book cover matching", () => {
     expect(titlesMatch("Foundation", "Foundation and Empire")).toBe(false);
     expect(titlesMatch("Foundation 1", "Foundation 2")).toBe(false);
     expect(titlesMatch("Foundation 1", "Foundation 1")).toBe(true);
+    expect(titlesLooselyMatch("The Hobbit", "The Hobbit: There and Back Again")).toBe(true);
+    expect(titlesLooselyMatch("The Hobbit: There and Back Again", "The Hobbit")).toBe(true);
+    expect(titlesLooselyMatch("Foundation", "Foundation and Empire")).toBe(false);
+    expect(titlesLooselyMatch("Harry Potter", "Harry Potter and the Chamber of Secrets")).toBe(false);
+    expect(titlesLooselyMatch("Foundation 1", "Foundation 2: Second Foundation")).toBe(false);
     expect(authorsMatch("İpek Ongun", ["Ipek Ongun"])).toBe(true);
     expect(authorsMatch("Arthur C. Clarke", ["Isaac Asimov"])).toBe(false);
   });
@@ -107,6 +114,12 @@ describe("book cover matching", () => {
         [{ title: "Foundation and Empire", author_name: ["Isaac Asimov"], cover_i: 2 }],
       ),
     ).toBeNull();
+    expect(
+      pickOpenLibraryDoc(
+        { title: "The Hobbit", author: "J.R.R. Tolkien", isbn: null, isbn13: null },
+        [{ title: "The Hobbit: There and Back Again", author_name: ["J.R.R. Tolkien"], cover_i: 7 }],
+      ),
+    ).toEqual({ coverId: 7, isbn: null });
     expect(
       pickOpenLibraryDoc(
         { title: "Don Quixote", author: "Miguel de Cervantes Saavedra", isbn: null, isbn13: null },
@@ -357,6 +370,58 @@ describe("cover lookup and backfill", () => {
     const finished = await waitForCoverBackfillJob();
     expect(finished.running).toBe(false);
     expect(finished.found).toBe(0);
+  });
+
+  it("queues a follow-up cover backfill when an import finishes during a running job", async () => {
+    process.env.ATLAS_SKIP_IMAGE_FETCH = "0";
+    await upsertMediaFromSource({
+      mediaType: "book",
+      title: "Already Missing Book",
+      subtitle: "Author",
+      status: "backlog",
+      primarySource: "goodreads",
+      source: "goodreads",
+      externalId: "cover-queue-existing",
+    });
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let lookups = 0;
+    startCoverBackfillJob({
+      force: true,
+      gapMs: 0,
+      fetchImpl: (async () => {
+        lookups += 1;
+        await held;
+        return new Response(null, { status: 404 });
+      }) as typeof fetch,
+    });
+    await vi.waitFor(() => {
+      expect(lookups).toBeGreaterThan(0);
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse({ docs: [], items: [] })),
+    );
+    const imported = await importGoodreadsCsv(
+      'Book Id,Title,Author,ISBN,ISBN13,Exclusive Shelf\n99901,Queued Import Book,Queue Author,,="",to-read\n',
+    );
+    expect(imported.message).toContain("Cover backfill queued.");
+    expect(imported.message).not.toContain("Cover backfill started.");
+    release();
+    await waitForCoverBackfillJob();
+    const queuedBook = getDb()
+      .select()
+      .from(schema.mediaItems)
+      .where(eq(schema.mediaItems.title, "Queued Import Book"))
+      .get();
+    const attempt = getDb()
+      .select()
+      .from(schema.coverBackfillAttempts)
+      .where(eq(schema.coverBackfillAttempts.mediaItemId, queuedBook!.id))
+      .get();
+    expect(attempt?.lastAttemptAt).toBeTruthy();
   });
 
   it("records Google 429 deferrals and gives later books a turn on the next run", async () => {

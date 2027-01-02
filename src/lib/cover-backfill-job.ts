@@ -31,6 +31,7 @@ let running = false;
 let current: Promise<void> | null = null;
 let status: CoverBackfillJobStatus = idleStatus();
 let lastForcedAt = 0;
+let queuedOptions: CoverBackfillOptions | null = null;
 
 export function adminCoverBackfillCoolingDown(now = Date.now()): boolean {
   return lastForcedAt > 0 && now - lastForcedAt < COVER_BACKFILL_ADMIN_COOLDOWN_MS;
@@ -42,8 +43,12 @@ export function getCoverBackfillJobStatus(): CoverBackfillJobStatus {
 
 export function startCoverBackfillJob(
   options: CoverBackfillOptions = {},
-): { started: boolean; status: CoverBackfillJobStatus } {
-  if (running) return { started: false, status: getCoverBackfillJobStatus() };
+  queueIfRunning = false,
+): { started: boolean; queued: boolean; status: CoverBackfillJobStatus } {
+  if (running) {
+    if (queueIfRunning) queuedOptions = options;
+    return { started: false, queued: queueIfRunning, status: getCoverBackfillJobStatus() };
+  }
   if (options.force) lastForcedAt = Date.now();
   running = true;
   const startedAt = nowIso();
@@ -69,6 +74,8 @@ export function startCoverBackfillJob(
       };
     })
     .catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : "Cover backfill failed";
+      console.error("Cover backfill job failed", message);
       status = {
         running: false,
         startedAt,
@@ -76,17 +83,24 @@ export function startCoverBackfillJob(
         found: status.found,
         stillMissing: status.stillMissing,
         processed: status.processed,
-        error: error instanceof Error ? error.message : "Cover backfill failed",
+        error: message,
       };
     })
     .finally(() => {
       running = false;
+      const next = queuedOptions;
+      queuedOptions = null;
+      if (next) startCoverBackfillJob(next);
     });
-  return { started: true, status: getCoverBackfillJobStatus() };
+  return { started: true, queued: false, status: getCoverBackfillJobStatus() };
 }
 
 export async function waitForCoverBackfillJob(): Promise<CoverBackfillJobStatus> {
-  if (current) await current;
+  while (current) {
+    const pending = current;
+    await pending;
+    if (current === pending) break;
+  }
   return getCoverBackfillJobStatus();
 }
 
@@ -95,4 +109,5 @@ export function resetCoverBackfillJobForTests(): void {
   current = null;
   status = idleStatus();
   lastForcedAt = 0;
+  queuedOptions = null;
 }

@@ -135,15 +135,19 @@ export async function importGoodreadsCsv(
     });
     upserted += 1;
   }
+  let backfillNote = "Cover backfill started.";
   try {
     const { startCoverBackfillJob } = await import("../cover-backfill-job");
-    startCoverBackfillJob({ limit: COVER_BACKFILL_RUN_LIMIT });
+    const job = startCoverBackfillJob({ limit: COVER_BACKFILL_RUN_LIMIT }, true);
+    if (job.queued) backfillNote = "Cover backfill queued.";
+    else if (!job.started) backfillNote = "Cover backfill already running.";
   } catch (error) {
+    backfillNote = "Cover backfill failed to start.";
     console.error("Cover backfill failed to start", error instanceof Error ? error.message : "unknown error");
   }
   return {
     processed: books.length,
     upserted,
-    message: `Imported ${upserted} books. Cover backfill started.`,
+    message: `Imported ${upserted} books. ${backfillNote}`,
   };
 }

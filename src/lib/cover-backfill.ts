@@ -136,16 +136,27 @@ export function titlesMatch(left: string, right: string): boolean {
   return Boolean(a && b && a === b && volumesAgree(left, right));
 }
 
+function remainderAfterFoldedPrefix(title: string, foldedPrefix: string): string | null {
+  const stripped = stripBookTitle(title);
+  for (let end = 1; end <= stripped.length; end += 1) {
+    if (foldBookText(stripped.slice(0, end)) === foldedPrefix) return stripped.slice(end);
+  }
+  return null;
+}
+
 export function titlesLooselyMatch(left: string, right: string): boolean {
   if (titlesMatch(left, right)) return true;
   const a = foldBookText(stripBookTitle(left));
   const b = foldBookText(stripBookTitle(right));
   if (!a || !b) return false;
-  const shorter = a.length <= b.length ? a : b;
-  const longer = a.length <= b.length ? b : a;
+  const leftShorter = a.length <= b.length;
+  const shorter = leftShorter ? a : b;
+  const longer = leftShorter ? b : a;
+  const longerTitle = leftShorter ? right : left;
   if (shorter.length < 8 || !longer.startsWith(shorter)) return false;
   if (!volumesAgree(left, right)) return false;
-  return /^[\s]*[:\-–—(,]/.test(longer.slice(shorter.length));
+  const remainder = remainderAfterFoldedPrefix(longerTitle, shorter);
+  return remainder != null && /^\s*[:\-–—(,]/.test(remainder);
 }
 
 export function authorsMatch(bookAuthor: string | null | undefined, candidateAuthors: string[]): boolean {
@@ -690,17 +701,18 @@ export async function backfillBookCovers(options: CoverBackfillOptions = {}): Pr
   const now = options.now ?? Date.now();
   const nowStamp = new Date(now).toISOString();
   const missing = missingCoverBooks();
+  const attempts = new Map(missing.map((book) => [book.id, readAttempt(book.id)]));
   let skippedBackoff = 0;
   const eligible = missing.filter((book) => {
     if (options.force) return true;
-    const attempt = readAttempt(book.id);
+    const attempt = attempts.get(book.id);
     if (!attempt?.nextRetryAt) return true;
     return Date.parse(attempt.nextRetryAt) <= now;
   });
   skippedBackoff = missing.length - eligible.length;
   eligible.sort((left, right) => {
-    const leftAt = readAttempt(left.id)?.lastAttemptAt;
-    const rightAt = readAttempt(right.id)?.lastAttemptAt;
+    const leftAt = attempts.get(left.id)?.lastAttemptAt;
+    const rightAt = attempts.get(right.id)?.lastAttemptAt;
     if (!leftAt && !rightAt) return left.id - right.id;
     if (!leftAt) return -1;
     if (!rightAt) return 1;
