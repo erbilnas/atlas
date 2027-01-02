@@ -1,11 +1,12 @@
 ---
 import Base from "../layouts/Base.astro";
 import CatalogHeader from "../components/CatalogHeader.astro";
-import LibraryBrowser from "../components/LibraryBrowser";
-import { latestSyncAt, listLibrary } from "../lib/queries";
+import LibraryBrowser from "../components/LibraryBrowser.astro";
+import { resolveLibraryRoute } from "../lib/library-route";
+import type { LibraryTab } from "../lib/library";
+import { latestSyncAt } from "../lib/queries";
 
-const items = listLibrary(["game"]);
-const tabs = [
+const tabs: LibraryTab[] = [
   { id: "all", label: "All" },
   { id: "playing", label: "Playing", status: "playing" },
   { id: "completed", label: "Completed", status: "completed" },
@@ -13,18 +14,19 @@ const tabs = [
   { id: "retired", label: "Retired", status: "retired" },
   { id: "platinum", label: "100% / Platinum", platinum: true },
 ];
-const requested = Astro.url.searchParams.get("status");
-const initialTab = tabs.find((tab) => tab.id === requested || tab.status === requested)?.id;
+const route = resolveLibraryRoute(["game"], tabs, Astro.url, "/games");
+if ("redirect" in route) {
+  return Astro.redirect(route.redirect);
+}
 ---
 
-<Base title="Games" current="/games">
-  <CatalogHeader index="01" title="GAMES" count={items.length} lastSync={latestSyncAt(["hltb", "exophase"])} />
+<Base title="Games" current="/games" canonical={route.canonical} prev={route.prev} next={route.next}>
+  <CatalogHeader index="01" title="GAMES" count={route.library.collectionCount} lastSync={latestSyncAt(["hltb", "exophase"])} />
   <LibraryBrowser
-    client:load
-    items={items}
+    library={route.library}
+    pathname="/games"
     platforms
     empty="No games yet. Sync HowLongToBeat from Admin."
     tabs={tabs}
-    initialTab={initialTab}
   />
 </Base>

@@ -1,29 +1,31 @@
 ---
 import Base from "../layouts/Base.astro";
 import CatalogHeader from "../components/CatalogHeader.astro";
-import LibraryBrowser from "../components/LibraryBrowser";
-import { latestSyncAt, listLibrary } from "../lib/queries";
+import LibraryBrowser from "../components/LibraryBrowser.astro";
+import { resolveLibraryRoute } from "../lib/library-route";
+import type { LibraryTab } from "../lib/library";
+import { latestSyncAt } from "../lib/queries";
 
-const items = listLibrary(["book"]);
-const tabs = [
+const tabs: LibraryTab[] = [
   { id: "all", label: "All" },
   { id: "completed", label: "Read", status: "completed" },
   { id: "reading", label: "Reading", status: "reading" },
   { id: "backlog", label: "To Read", status: "backlog" },
   { id: "retired", label: "DNF", status: "retired" },
 ];
-const requested = Astro.url.searchParams.get("status");
-const initialTab = tabs.find((tab) => tab.id === requested || tab.status === requested)?.id;
+const route = resolveLibraryRoute(["book"], tabs, Astro.url, "/books");
+if ("redirect" in route) {
+  return Astro.redirect(route.redirect);
+}
 ---
 
-<Base title="Books" current="/books">
-  <CatalogHeader index="04" title="BOOKS" count={items.length} lastSync={latestSyncAt(["goodreads"])} />
+<Base title="Books" current="/books" canonical={route.canonical} prev={route.prev} next={route.next}>
+  <CatalogHeader index="04" title="BOOKS" count={route.library.collectionCount} lastSync={latestSyncAt(["goodreads"])} />
   <LibraryBrowser
-    client:load
-    items={items}
+    library={route.library}
+    pathname="/books"
     ratingFilter
     empty="No books yet. Import a Goodreads CSV from Admin."
     tabs={tabs}
-    initialTab={initialTab}
   />
 </Base>

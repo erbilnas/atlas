@@ -1,0 +1,233 @@
+---
+import type { MediaType } from "../db/schema";
+import { statusLabel } from "../lib/labels";
+import {
+  libraryHref,
+  pageWindow,
+  type LibraryPage,
+  type LibraryTab,
+} from "../lib/library";
+import type { LibraryCard } from "../lib/queries";
+import { coverSrc, coverSrcSet, LIBRARY_COVER_SIZES } from "../lib/search";
+
+interface Props {
+  library: LibraryPage;
+  tabs: LibraryTab[];
+  pathname: string;
+  platforms?: boolean;
+  ratingFilter?: boolean;
+  empty: string;
+}
+
+const { library, tabs, pathname, platforms = false, ratingFilter = false, empty } = Astro.props;
+const { query } = library;
+const pages = pageWindow(library.page, library.pageCount);
+
+function coverClass(mediaType: MediaType): string {
+  switch (mediaType) {
+    case "game":
+    case "boardgame":
+      return "cover cover-game";
+    case "book":
+    case "movie":
+    case "show":
+    case "theater":
+      return "cover";
+    default: {
+      const exhaustive: never = mediaType;
+      return exhaustive;
+    }
+  }
+}
+
+function metaLine(item: LibraryCard): string {
+  return [
+    item.platform || item.subtitle || statusLabel(item.status),
+    item.rating ? String(item.rating) : null,
+    item.earnedAwards != null && item.totalAwards != null ? `${item.earnedAwards}/${item.totalAwards}` : null,
+    item.achievementPercent != null ? `${item.achievementPercent}%` : null,
+    item.platinum ? "Platinum" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function tabHref(tab: LibraryTab): string {
+  return libraryHref(pathname, query, { status: tab.id, page: 1 });
+}
+
+function viewHref(view: "grid" | "index"): string {
+  return libraryHref(pathname, query, { view });
+}
+
+function pageHref(page: number): string {
+  return libraryHref(pathname, query, { page });
+}
+---
+
+<section class="library-browser">
+  <div class="toolbar">
+    <nav class="seg" aria-label="Status filters">
+      {
+        tabs.map((tab) => (
+          <a
+            class="tab"
+            href={tabHref(tab)}
+            aria-current={query.status === tab.id ? "page" : undefined}
+          >
+            {tab.label}
+            <span class="tab-count">{library.tabCounts[tab.id] ?? 0}</span>
+          </a>
+        ))
+      }
+    </nav>
+  </div>
+  <form class="toolbar" method="get" action={pathname} data-library-filters>
+    {query.status !== "all" ? <input type="hidden" name="status" value={query.status} /> : null}
+    {query.view !== "grid" ? <input type="hidden" name="view" value={query.view} /> : null}
+    <input
+      type="search"
+      name="q"
+      value={query.q}
+      placeholder="Search titles"
+      aria-label="Search titles"
+    />
+    {
+      platforms ? (
+        <select name="platform" aria-label="Platform">
+          <option value="all" selected={query.platform === "all"}>All platforms</option>
+          {library.platforms.map((option) => (
+            <option value={option} selected={query.platform === option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      ) : null
+    }
+    {
+      ratingFilter ? (
+        <select name="rating" aria-label="Minimum rating">
+          <option value="0" selected={query.rating === 0}>Any rating</option>
+          <option value="60" selected={query.rating === 60}>60+</option>
+          <option value="80" selected={query.rating === 80}>80+</option>
+          <option value="90" selected={query.rating === 90}>90+</option>
+        </select>
+      ) : null
+    }
+    <select name="sort" aria-label="Sort">
+      <option value="title" selected={query.sort === "title"}>Title</option>
+      <option value="rating" selected={query.sort === "rating"}>Rating</option>
+      <option value="recent" selected={query.sort === "recent"}>Recent</option>
+      <option value="progress" selected={query.sort === "progress"}>Progress</option>
+    </select>
+    <button class="btn-quiet" type="submit">Apply</button>
+    <div class="view-toggle" role="group" aria-label="View">
+      <a class="tab" href={viewHref("grid")} aria-current={query.view === "grid" ? "page" : undefined}>Grid</a>
+      <a class="tab" href={viewHref("index")} aria-current={query.view === "index" ? "page" : undefined}>Index</a>
+    </div>
+  </form>
+  {
+    library.filteredCount === 0 ? (
+      <p class="meta">{library.collectionCount === 0 ? empty : "No titles match these filters."}</p>
+    ) : query.view === "index" ? (
+      <div class="table-scroll">
+        <table class="ledger index-table">
+          <thead>
+            <tr>
+              <th>No.</th>
+              <th>Title</th>
+              <th>Status</th>
+              <th>Year</th>
+              <th>Rating</th>
+              <th>Meta</th>
+            </tr>
+          </thead>
+          <tbody>
+            {library.items.map((item, index) => (
+              <tr>
+                <td class="mono">{String(library.from + index).padStart(2, "0")}</td>
+                <td>
+                  <a href={`/item/${item.slug}`}>{item.title}</a>
+                </td>
+                <td>
+                  <span class={item.platinum ? "badge badge-accent" : "badge badge-muted"}>{statusLabel(item.status)}</span>
+                </td>
+                <td class="mono">{item.releaseYear ?? "—"}</td>
+                <td class="mono">{item.rating ?? "—"}</td>
+                <td class="mono">{metaLine(item)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="card-grid">
+        {library.items.map((item, index) => (
+          <a href={`/item/${item.slug}`}>
+            <div class={coverClass(item.mediaType)}>
+              <img
+                src={coverSrc(item.coverImageId)}
+                srcset={coverSrcSet(item.coverImageId)}
+                sizes={item.coverImageId ? LIBRARY_COVER_SIZES : undefined}
+                alt=""
+                loading={index < 12 ? "eager" : "lazy"}
+                decoding="async"
+              />
+            </div>
+            <strong class="card-title">{item.title}</strong>
+            <div class="meta">{metaLine(item)}</div>
+          </a>
+        ))}
+      </div>
+    )
+  }
+  {
+    library.filteredCount > 0 ? (
+      <nav class="library-pager" aria-label="Pagination">
+        <p class="meta library-pager-count">
+          {library.from}–{library.to} of {library.filteredCount}
+        </p>
+        {library.page > 1 ? (
+          <a href={pageHref(library.page - 1)} rel="prev">Previous</a>
+        ) : (
+          <span class="meta">Previous</span>
+        )}
+        <ol class="library-pager-pages">
+          {pages.map((entry) =>
+            entry === "gap" ? (
+              <li class="meta" aria-hidden="true">…</li>
+            ) : (
+              <li>
+                {entry === library.page ? (
+                  <span aria-current="page">{entry}</span>
+                ) : (
+                  <a href={pageHref(entry)}>{entry}</a>
+                )}
+              </li>
+            ),
+          )}
+        </ol>
+        {library.page < library.pageCount ? (
+          <a href={pageHref(library.page + 1)} rel="next">Next</a>
+        ) : (
+          <span class="meta">Next</span>
+        )}
+      </nav>
+    ) : null
+  }
+</section>
+
+<script>
+  const form = document.querySelector("[data-library-filters]");
+  if (form instanceof HTMLFormElement) {
+    let timer = 0;
+    const search = form.querySelector('input[name="q"]');
+    search?.addEventListener("input", () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => form.requestSubmit(), 250);
+    });
+    form.querySelectorAll("select").forEach((select) => {
+      select.addEventListener("change", () => form.requestSubmit());
+    });
+  }
+</script>

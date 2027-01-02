@@ -1,23 +1,29 @@
 ---
 import Base from "../layouts/Base.astro";
 import CatalogHeader from "../components/CatalogHeader.astro";
-import LibraryBrowser from "../components/LibraryBrowser";
-import { latestSyncAt, listLibrary } from "../lib/queries";
+import LibraryBrowser from "../components/LibraryBrowser.astro";
+import { resolveLibraryRoute } from "../lib/library-route";
+import type { LibraryTab } from "../lib/library";
+import { latestSyncAt } from "../lib/queries";
 
-const items = listLibrary(["theater"]);
+const tabs: LibraryTab[] = [
+  { id: "all", label: "All" },
+  { id: "completed", label: "Watched", status: "completed" },
+  { id: "watchlist", label: "Watchlist", status: "watchlist" },
+];
+const route = resolveLibraryRoute(["theater"], tabs, Astro.url, "/theater");
+if ("redirect" in route) {
+  return Astro.redirect(route.redirect);
+}
 ---
 
-<Base title="Theater" current="/theater">
-  <CatalogHeader index="06" title="THEATER" count={items.length} lastSync={latestSyncAt(["tiyatrolar"])} />
+<Base title="Theater" current="/theater" canonical={route.canonical} prev={route.prev} next={route.next}>
+  <CatalogHeader index="06" title="THEATER" count={route.library.collectionCount} lastSync={latestSyncAt(["tiyatrolar"])} />
   <LibraryBrowser
-    client:load
-    items={items}
+    library={route.library}
+    pathname="/theater"
     ratingFilter
     empty="No plays yet. Sync Tiyatrolar from Admin."
-    tabs={[
-      { id: "all", label: "All" },
-      { id: "completed", label: "Watched", status: "completed" },
-      { id: "watchlist", label: "Watchlist", status: "watchlist" },
-    ]}
+    tabs={tabs}
   />
 </Base>

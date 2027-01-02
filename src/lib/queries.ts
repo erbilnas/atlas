@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
-import { getDb, schema } from "../db";
+import { getDb, getSqlite, schema } from "../db";
 import type { MediaType } from "../db/schema";
 import {
   aggregateAchievements,
@@ -156,29 +156,81 @@ export function listLibrary(types: MediaType[]): LibraryCard[] {
     .orderBy(desc(schema.mediaItems.updatedAt))
     .all();
 
+  return libraryCardsFromItems(items);
+}
+
+function libraryCardsFromItems(
+  items: Array<{
+    id: number;
+    slug: string;
+    mediaType: MediaType;
+    title: string;
+    subtitle: string | null;
+    releaseYear: number | null;
+    status: string;
+    rating: number | null;
+    playtimeMinutes: number | null;
+    completedAt: string | null;
+    addedAt: string | null;
+    coverImageId: number | null;
+  }>,
+): LibraryCard[] {
+  const db = getDb();
   const ids = items.map((item) => item.id);
   const sources = ids.length
-    ? db.select().from(schema.sourceRecords).where(inArray(schema.sourceRecords.mediaItemId, ids)).all()
+    ? db
+        .select({
+          mediaItemId: schema.sourceRecords.mediaItemId,
+          platform: schema.sourceRecords.platform,
+        })
+        .from(schema.sourceRecords)
+        .where(inArray(schema.sourceRecords.mediaItemId, ids))
+        .all()
     : [];
   const achievements = ids.length
     ? db
-        .select()
+        .select({
+          mediaItemId: schema.achievementSummaries.mediaItemId,
+          percent: schema.achievementSummaries.percent,
+          earnedPlatinum: schema.achievementSummaries.earnedPlatinum,
+          earnedAwards: schema.achievementSummaries.earnedAwards,
+          totalAwards: schema.achievementSummaries.totalAwards,
+        })
         .from(schema.achievementSummaries)
         .where(inArray(schema.achievementSummaries.mediaItemId, ids))
         .all()
     : [];
   const extensions = ids.length
-    ? db.select().from(schema.userExtensions).where(inArray(schema.userExtensions.mediaItemId, ids)).all()
+    ? db
+        .select({
+          mediaItemId: schema.userExtensions.mediaItemId,
+          customRating: schema.userExtensions.customRating,
+          extraPlaytimeMinutes: schema.userExtensions.extraPlaytimeMinutes,
+          customWatchedDate: schema.userExtensions.customWatchedDate,
+          isFavorite: schema.userExtensions.isFavorite,
+          isHidden: schema.userExtensions.isHidden,
+        })
+        .from(schema.userExtensions)
+        .where(inArray(schema.userExtensions.mediaItemId, ids))
+        .all()
     : [];
+  const sourceByItem = new Map<number, string | null>();
+  for (const row of sources) {
+    if (!sourceByItem.has(row.mediaItemId) && row.platform) sourceByItem.set(row.mediaItemId, row.platform);
+  }
+  const achievementByItem = new Map<number, (typeof achievements)[number]>();
+  for (const row of achievements) {
+    if (row.mediaItemId == null) continue;
+    const current = achievementByItem.get(row.mediaItemId);
+    if (!current || row.percent > current.percent) achievementByItem.set(row.mediaItemId, row);
+  }
+  const extensionByItem = new Map(extensions.map((row) => [row.mediaItemId, row]));
 
   return items
-    .filter((item) => !extensions.find((ext) => ext.mediaItemId === item.id)?.isHidden)
+    .filter((item) => !extensionByItem.get(item.id)?.isHidden)
     .map((item) => {
-      const source = sources.find((row) => row.mediaItemId === item.id);
-      const achievement = achievements
-        .filter((row) => row.mediaItemId === item.id)
-        .sort((a, b) => b.percent - a.percent)[0];
-      const extension = extensions.find((row) => row.mediaItemId === item.id);
+      const achievement = achievementByItem.get(item.id);
+      const extension = extensionByItem.get(item.id);
       return {
         id: item.id,
         slug: item.slug,
@@ -192,7 +244,7 @@ export function listLibrary(types: MediaType[]): LibraryCard[] {
         completedAt: extension?.customWatchedDate ?? item.completedAt,
         addedAt: item.addedAt,
         coverImageId: item.coverImageId,
-        platform: source?.platform ?? item.subtitle,
+        platform: sourceByItem.get(item.id) ?? item.subtitle,
         achievementPercent: achievement?.percent ?? null,
         platinum: Boolean(achievement && (achievement.earnedPlatinum > 0 || achievement.percent >= 100)),
         earnedAwards: achievement?.earnedAwards ?? null,
@@ -200,6 +252,31 @@ export function listLibrary(types: MediaType[]): LibraryCard[] {
         favorite: Boolean(extension?.isFavorite),
       };
     });
+}
+
+function libraryCardsByIds(ids: number[]): LibraryCard[] {
+  if (ids.length === 0) return [];
+  const db = getDb();
+  const items = db
+    .select({
+      id: schema.mediaItems.id,
+      slug: schema.mediaItems.slug,
+      mediaType: schema.mediaItems.mediaType,
+      title: schema.mediaItems.title,
+      subtitle: schema.mediaItems.subtitle,
+      releaseYear: schema.mediaItems.releaseYear,
+      status: schema.mediaItems.status,
+      rating: schema.mediaItems.rating,
+      playtimeMinutes: schema.mediaItems.playtimeMinutes,
+      completedAt: schema.mediaItems.completedAt,
+      addedAt: schema.mediaItems.addedAt,
+      coverImageId: schema.mediaItems.coverImageId,
+    })
+    .from(schema.mediaItems)
+    .where(inArray(schema.mediaItems.id, ids))
+    .all();
+  const byId = new Map(libraryCardsFromItems(items).map((item) => [item.id, item]));
+  return ids.map((id) => byId.get(id)).filter((item): item is LibraryCard => Boolean(item));
 }
 
 export function lastSyncedAt(): string | null {
@@ -222,7 +299,7 @@ function activityStamp(
   return details?.lastWatchedAt ?? lastPlayedAt ?? item.startedAt ?? item.addedAt ?? item.updatedAt;
 }
 
-export function getDashboard(): {
+export type DashboardPayload = {
   counts: Record<MediaType, number>;
   active: LibraryCard[];
   activeTotal: number;
@@ -232,50 +309,130 @@ export function getDashboard(): {
   total: number;
   lastSynced: string | null;
   stats: DashboardStats;
-} {
+};
+
+const DASHBOARD_CACHE_TTL_MS = 15_000;
+let dashboardCache: { key: string; expires: number; value: DashboardPayload } | null = null;
+let dashboardCacheDb: ReturnType<typeof getSqlite> | null = null;
+
+export function invalidateDashboardCache(): void {
+  dashboardCache = null;
+}
+
+function dashboardCacheKey(): string {
+  const sqlite = getSqlite();
+  const media = sqlite.prepare("select count(*) as n, ifnull(max(updated_at), '') as u from media_items").get() as {
+    n: number;
+    u: string;
+  };
+  const ext = sqlite.prepare("select count(*) as n, ifnull(max(updated_at), '') as u from user_extensions").get() as {
+    n: number;
+    u: string;
+  };
+  const sync = sqlite.prepare("select ifnull(max(id), 0) as id from sync_runs").get() as { id: number };
+  return `${media.n}|${media.u}|${ext.n}|${ext.u}|${sync.id}`;
+}
+
+function computeDashboard(): DashboardPayload {
   const db = getDb();
-  const items = db.select().from(schema.mediaItems).all();
+  const items = db
+    .select({
+      id: schema.mediaItems.id,
+      slug: schema.mediaItems.slug,
+      mediaType: schema.mediaItems.mediaType,
+      title: schema.mediaItems.title,
+      subtitle: schema.mediaItems.subtitle,
+      releaseYear: schema.mediaItems.releaseYear,
+      status: schema.mediaItems.status,
+      rating: schema.mediaItems.rating,
+      playtimeMinutes: schema.mediaItems.playtimeMinutes,
+      startedAt: schema.mediaItems.startedAt,
+      completedAt: schema.mediaItems.completedAt,
+      addedAt: schema.mediaItems.addedAt,
+      updatedAt: schema.mediaItems.updatedAt,
+      coverImageId: schema.mediaItems.coverImageId,
+      detailsJson: schema.mediaItems.detailsJson,
+    })
+    .from(schema.mediaItems)
+    .all();
   const hidden = new Set(
     db
-      .select()
+      .select({ mediaItemId: schema.userExtensions.mediaItemId })
       .from(schema.userExtensions)
+      .where(eq(schema.userExtensions.isHidden, true))
       .all()
-      .filter((row) => row.isHidden)
       .map((row) => row.mediaItemId),
   );
   const visible = items.filter((item) => !hidden.has(item.id));
   const counts = {
-    game: visible.filter((item) => item.mediaType === "game").length,
-    book: visible.filter((item) => item.mediaType === "book").length,
-    movie: visible.filter((item) => item.mediaType === "movie").length,
-    show: visible.filter((item) => item.mediaType === "show").length,
-    boardgame: visible.filter((item) => item.mediaType === "boardgame").length,
-    theater: visible.filter((item) => item.mediaType === "theater").length,
+    game: 0,
+    book: 0,
+    movie: 0,
+    show: 0,
+    boardgame: 0,
+    theater: 0,
   };
-  const lastPlayedByItem = new Map<number, string>();
-  for (const row of db.select().from(schema.achievementSummaries).all()) {
-    if (row.mediaItemId == null || !row.lastPlayedAt) continue;
-    const current = lastPlayedByItem.get(row.mediaItemId);
-    if (!current || row.lastPlayedAt > current) lastPlayedByItem.set(row.mediaItemId, row.lastPlayedAt);
+  let hours = 0;
+  let completed = 0;
+  const inProgress: typeof visible = [];
+  const finished: typeof visible = [];
+  for (const item of visible) {
+    counts[item.mediaType] += 1;
+    hours += item.playtimeMinutes ?? 0;
+    if (isFinishedStatus(item.status)) {
+      completed += 1;
+      finished.push(item);
+    } else if (isInProgressStatus(item.status)) {
+      inProgress.push(item);
+    }
   }
-  const visibleById = new Map(visible.map((item) => [item.id, item]));
-  const activeAll = listLibrary(["game", "book", "movie", "show", "boardgame", "theater"])
-    .filter((item) => isInProgressStatus(item.status))
-    .sort((left, right) => {
-      const leftItem = visibleById.get(left.id);
-      const rightItem = visibleById.get(right.id);
-      const leftStamp = leftItem ? activityStamp(leftItem, lastPlayedByItem.get(left.id) ?? null) : "";
-      const rightStamp = rightItem ? activityStamp(rightItem, lastPlayedByItem.get(right.id) ?? null) : "";
-      return rightStamp.localeCompare(leftStamp);
-    });
-  const active = previewActiveItems(activeAll);
-  const activeTotal = activeAll.length;
-  const recent = listLibrary(["game", "book", "movie", "show", "boardgame", "theater"])
-    .filter((item) => isFinishedStatus(item.status))
-    .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""))
-    .slice(0, 8);
-  const hours = visible.reduce((sum, item) => sum + (item.playtimeMinutes ?? 0), 0);
-  const completed = visible.filter((item) => isFinishedStatus(item.status)).length;
+
+  const lastPlayedByItem = new Map<number, string>();
+  const progressIds = inProgress.map((item) => item.id);
+  if (progressIds.length > 0) {
+    for (const row of db
+      .select({
+        mediaItemId: schema.achievementSummaries.mediaItemId,
+        lastPlayedAt: schema.achievementSummaries.lastPlayedAt,
+      })
+      .from(schema.achievementSummaries)
+      .where(inArray(schema.achievementSummaries.mediaItemId, progressIds))
+      .all()) {
+      if (row.mediaItemId == null || !row.lastPlayedAt) continue;
+      const current = lastPlayedByItem.get(row.mediaItemId);
+      if (!current || row.lastPlayedAt > current) lastPlayedByItem.set(row.mediaItemId, row.lastPlayedAt);
+    }
+  }
+
+  inProgress.sort((left, right) => {
+    const leftStamp = activityStamp(left, lastPlayedByItem.get(left.id) ?? null);
+    const rightStamp = activityStamp(right, lastPlayedByItem.get(right.id) ?? null);
+    return rightStamp.localeCompare(leftStamp);
+  });
+  const activeTotal = inProgress.length;
+  const active = libraryCardsByIds(previewActiveItems(inProgress).map((item) => item.id));
+
+  const finishedIds = finished.map((item) => item.id);
+  const customDates = new Map<number, string | null>();
+  if (finishedIds.length > 0) {
+    for (const row of db
+      .select({
+        mediaItemId: schema.userExtensions.mediaItemId,
+        customWatchedDate: schema.userExtensions.customWatchedDate,
+      })
+      .from(schema.userExtensions)
+      .where(inArray(schema.userExtensions.mediaItemId, finishedIds))
+      .all()) {
+      customDates.set(row.mediaItemId, row.customWatchedDate);
+    }
+  }
+  finished.sort((left, right) => {
+    const leftDate = customDates.get(left.id) ?? left.completedAt ?? "";
+    const rightDate = customDates.get(right.id) ?? right.completedAt ?? "";
+    return rightDate.localeCompare(leftDate);
+  });
+  const recent = libraryCardsByIds(finished.slice(0, 8).map((item) => item.id));
+
   const stats = aggregateDashboard(
     visible.map((item) => ({
       mediaType: item.mediaType,
@@ -298,6 +455,22 @@ export function getDashboard(): {
     lastSynced: lastSyncedAt(),
     stats,
   };
+}
+
+export function getDashboard(): DashboardPayload {
+  const sqlite = getSqlite();
+  if (dashboardCacheDb !== sqlite) {
+    dashboardCache = null;
+    dashboardCacheDb = sqlite;
+  }
+  const key = dashboardCacheKey();
+  const now = Date.now();
+  if (dashboardCache && dashboardCache.key === key && dashboardCache.expires > now) {
+    return dashboardCache.value;
+  }
+  const value = computeDashboard();
+  dashboardCache = { key, expires: now + DASHBOARD_CACHE_TTL_MS, value };
+  return value;
 }
 
 export function listVisibleHistorySources(): HistorySourceItem[] {

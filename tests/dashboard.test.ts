@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getDb, schema } from "../src/db";
 import { ACTIVE_PREVIEW_LIMIT, aggregateDashboard, previewActiveItems } from "../src/lib/dashboard";
 import { serializeDetails, emptyDetails, compactDetails } from "../src/lib/details";
-import { getDashboard } from "../src/lib/queries";
+import { getDashboard, invalidateDashboardCache } from "../src/lib/queries";
 
 describe("dashboard aggregation", () => {
   it("counts collections, statuses, ratings, months, pages, and genres from stored rows", () => {
@@ -132,5 +132,34 @@ describe("dashboard aggregation", () => {
     expect(dash.active.length).toBe(ACTIVE_PREVIEW_LIMIT);
     expect(dash.active[0]?.title).toBe("Active Show 19");
     expect(dash.stats.inProgress).toBeGreaterThanOrEqual(20);
+  });
+
+  it("reuses a short dashboard cache and refreshes after the catalog changes", () => {
+    const first = getDashboard();
+    const cached = getDashboard();
+    expect(cached.total).toBe(first.total);
+    expect(cached.activeTotal).toBe(first.activeTotal);
+
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.insert(schema.mediaItems)
+      .values({
+        slug: "dashboard-cache-refresh",
+        mediaType: "movie",
+        title: "Cache Refresh",
+        normalizedTitle: "cache refresh",
+        status: "completed",
+        completedAt: "2026-12-30",
+        primarySource: "manual",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const refreshed = getDashboard();
+    expect(refreshed.total).toBe(first.total + 1);
+    expect(refreshed.counts.movie).toBe(first.counts.movie + 1);
+    invalidateDashboardCache();
+    expect(getDashboard().total).toBe(refreshed.total);
   });
 });
