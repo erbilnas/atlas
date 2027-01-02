@@ -3,6 +3,7 @@ import { closeDb } from "../db";
 import { isBuildOrTestRuntime, isSchedulerSyncRunning, stopDailyScheduler } from "./scheduler";
 
 export const SHUTDOWN_TIMEOUT_MS = 8_000;
+export const SHUTDOWN_FORCE_EXIT_MS = SHUTDOWN_TIMEOUT_MS + 1_000;
 
 type AtlasGlobal = typeof globalThis & {
   __atlasHttpServer?: Server;
@@ -38,7 +39,7 @@ export function registerGracefulShutdown(): void {
   atlasGlobal.__atlasShutdownRegistered = true;
 
   const onSignal = () => {
-    const force = setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS);
+    const force = setTimeout(() => process.exit(1), SHUTDOWN_FORCE_EXIT_MS);
     force.unref();
     void shutdownAtlas().then(
       () => {

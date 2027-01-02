@@ -89,4 +89,50 @@ describe("production server runtime", () => {
     ]);
     expect(result).toEqual({ code: 0, signal: null });
   }, 60_000);
+
+  it("exits non-zero when the listen port is already in use", async () => {
+    if (!existsSync(path.join(root, "dist/server/entry.mjs"))) {
+      const build = spawn("npm", ["run", "build"], { cwd: root, stdio: "ignore" });
+      const buildCode = await new Promise<number | null>((resolve) => build.on("exit", resolve));
+      expect(buildCode).toBe(0);
+    }
+
+    const blocker = net.createServer();
+    const port = await new Promise<number>((resolve, reject) => {
+      blocker.listen(0, "127.0.0.1", () => {
+        const address = blocker.address();
+        if (!address || typeof address === "string") {
+          reject(new Error("Could not allocate a port"));
+          return;
+        }
+        resolve(address.port);
+      });
+    });
+
+    child = spawn(process.execPath, ["server.mjs"], {
+      cwd: root,
+      env: {
+        ...process.env,
+        HOST: "127.0.0.1",
+        PORT: String(port),
+        ATLAS_DATA_DIR: mkdtempSync(path.join(tmpdir(), "atlas-server-runtime-")),
+        ATLAS_SYNC_SCHEDULE: "off",
+        NODE_ENV: "production",
+        VITEST: "",
+        npm_lifecycle_event: "",
+        ASTRO_NODE_LOGGING: "disabled",
+      },
+      stdio: "ignore",
+    });
+
+    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+      child?.on("exit", (code, signal) => resolve({ code, signal }));
+    });
+    const result = await Promise.race([
+      exited,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 5_000)),
+    ]);
+    await new Promise<void>((resolve) => blocker.close(() => resolve()));
+    expect(result).toEqual({ code: 1, signal: null });
+  }, 30_000);
 });

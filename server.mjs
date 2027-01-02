@@ -21,3 +21,7 @@ wrapCreateServer(https);
 const { startServer } = await import("./dist/server/entry.mjs");
 const started = startServer();
 globalThis.__atlasHttpServer = started.server.server;
+started.done.catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
