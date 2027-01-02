@@ -37,7 +37,7 @@ export default defineConfig({
       directives: [
         "default-src 'self'",
         "img-src 'self'",
-        "font-src 'self' https://fonts.gstatic.com",
+        "font-src 'self'",
         "connect-src 'self'",
         "object-src 'none'",
         "base-uri 'self'",
@@ -47,7 +47,6 @@ export default defineConfig({
       styleDirective: {
         resources: [
           { resource: "'self'", kind: "element" },
-          { resource: "https://fonts.googleapis.com", kind: "element" },
           { resource: "'unsafe-inline'", kind: "attribute" },
         ],
       },

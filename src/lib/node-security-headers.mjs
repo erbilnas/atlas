@@ -1,23 +1,12 @@
-/**
- * Flip to false after fonts are served from this origin.
- * Google Fonts currently load Inter and IBM Plex Mono from the layout.
- */
-export const ALLOW_GOOGLE_FONTS = true;
-
-const GOOGLE_FONT_STYLE = "https://fonts.googleapis.com";
-const GOOGLE_FONT_FILES = "https://fonts.gstatic.com";
-
-export function contentSecurityPolicy(allowGoogleFonts = ALLOW_GOOGLE_FONTS) {
-  const styleElem = allowGoogleFonts ? `'self' ${GOOGLE_FONT_STYLE}` : "'self'";
-  const fontSrc = allowGoogleFonts ? `'self' ${GOOGLE_FONT_FILES}` : "'self'";
+export function contentSecurityPolicy() {
   return [
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self'",
-    `style-src-elem ${styleElem}`,
+    "style-src-elem 'self'",
     "style-src-attr 'unsafe-inline'",
     "img-src 'self'",
-    `font-src ${fontSrc}`,
+    "font-src 'self'",
     "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
