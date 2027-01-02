@@ -37,7 +37,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function waitForJson(url: string, timeoutMs = 8000): Promise<unknown> {
+async function waitForJson(url: string, timeoutMs = 20000, detail?: () => string): Promise<unknown> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
@@ -48,7 +48,8 @@ async function waitForJson(url: string, timeoutMs = 8000): Promise<unknown> {
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  throw new Error(`timed out waiting for ${url}`);
+  const extra = detail?.();
+  throw new Error(extra ? `timed out waiting for ${url}: ${extra}` : `timed out waiting for ${url}`);
 }
 
 function sendCdp(ws: WebSocket, id: number, method: string, params?: Record<string, unknown>) {
@@ -128,6 +129,7 @@ describe("overview stat overflow", () => {
     const profile = mkdtempSync(path.join(tmpdir(), "atlas-chrome-"));
     let child: ChildProcess | undefined;
     let ws: WebSocket | undefined;
+    let chromeLog = "";
 
     try {
       child = spawn(
@@ -137,16 +139,26 @@ describe("overview stat overflow", () => {
           "--disable-gpu",
           "--no-sandbox",
           "--disable-dev-shm-usage",
+          "--no-first-run",
+          "--disable-extensions",
           "--force-device-scale-factor=1",
+          "--remote-debugging-address=127.0.0.1",
           `--remote-debugging-port=${debugPort}`,
           `--user-data-dir=${profile}`,
           "about:blank",
         ],
-        { stdio: "ignore" },
+        { stdio: ["ignore", "ignore", "pipe"] },
       );
+      child.stderr?.on("data", (chunk: Buffer) => {
+        chromeLog += chunk.toString();
+      });
 
-      await waitForJson(`http://127.0.0.1:${debugPort}/json/version`);
-      const targets = (await waitForJson(`http://127.0.0.1:${debugPort}/json/list`)) as Array<{
+      const chromeDetail = () => {
+        const exit = child?.exitCode;
+        return `chrome exit ${exit ?? "running"}; ${chromeLog.trim() || "no chrome stderr"}`;
+      };
+      await waitForJson(`http://127.0.0.1:${debugPort}/json/version`, 20000, chromeDetail);
+      const targets = (await waitForJson(`http://127.0.0.1:${debugPort}/json/list`, 20000, chromeDetail)) as Array<{
         type: string;
         webSocketDebuggerUrl?: string;
       }>;
@@ -159,23 +171,35 @@ describe("overview stat overflow", () => {
         ws?.addEventListener("error", () => reject(new Error("chrome websocket failed")));
       });
 
-      await sendCdp(ws, 1, "Emulation.setDeviceMetricsOverride", {
+      let cdpId = 0;
+      await sendCdp(ws, ++cdpId, "Emulation.setDeviceMetricsOverride", {
         width: 390,
         height: 844,
         deviceScaleFactor: 1,
         mobile: false,
       });
-      await sendCdp(ws, 2, "Page.enable");
-      await sendCdp(ws, 3, "Page.navigate", { url: `http://127.0.0.1:${pagePort}/` });
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      await sendCdp(ws, 4, "Emulation.setDeviceMetricsOverride", {
+      await sendCdp(ws, ++cdpId, "Page.enable");
+      await sendCdp(ws, ++cdpId, "Page.navigate", { url: `http://127.0.0.1:${pagePort}/` });
+      const loaded = Date.now();
+      let readyState = "";
+      while (Date.now() - loaded < 10000) {
+        const ready = await sendCdp(ws, ++cdpId, "Runtime.evaluate", {
+          returnByValue: true,
+          expression: "document.readyState",
+        });
+        readyState = (ready.result as { value?: string } | undefined)?.value ?? "";
+        if (readyState === "complete") break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      if (readyState !== "complete") throw new Error(`page did not finish loading: ${readyState || "unknown"}`);
+      await sendCdp(ws, ++cdpId, "Emulation.setDeviceMetricsOverride", {
         width: 390,
         height: 844,
         deviceScaleFactor: 1,
         mobile: false,
       });
 
-      const evaluated = await sendCdp(ws, 5, "Runtime.evaluate", {
+      const evaluated = await sendCdp(ws, ++cdpId, "Runtime.evaluate", {
         awaitPromise: true,
         returnByValue: true,
         expression: `(async () => {
@@ -224,5 +248,5 @@ describe("overview stat overflow", () => {
       server.close();
       rmSync(profile, { recursive: true, force: true });
     }
-  }, 20000);
+  }, 40000);
 });
