@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { getDb, getSqlite, schema } from "../db";
 import type { MediaType } from "../db/schema";
 import {
@@ -180,11 +180,13 @@ function libraryCardsFromItems(
   const sources = ids.length
     ? db
         .select({
+          id: schema.sourceRecords.id,
           mediaItemId: schema.sourceRecords.mediaItemId,
           platform: schema.sourceRecords.platform,
         })
         .from(schema.sourceRecords)
         .where(inArray(schema.sourceRecords.mediaItemId, ids))
+        .orderBy(asc(schema.sourceRecords.id))
         .all()
     : [];
   const achievements = ids.length
@@ -214,9 +216,10 @@ function libraryCardsFromItems(
         .where(inArray(schema.userExtensions.mediaItemId, ids))
         .all()
     : [];
-  const sourceByItem = new Map<number, string | null>();
+  const sourceByItem = new Map<number, string>();
   for (const row of sources) {
-    if (!sourceByItem.has(row.mediaItemId) && row.platform) sourceByItem.set(row.mediaItemId, row.platform);
+    // First source record with a non-empty platform wins; otherwise the card falls back to the subtitle.
+    if (row.platform && !sourceByItem.has(row.mediaItemId)) sourceByItem.set(row.mediaItemId, row.platform);
   }
   const achievementByItem = new Map<number, (typeof achievements)[number]>();
   for (const row of achievements) {
@@ -329,12 +332,16 @@ function dashboardCacheKey(): string {
     n: number;
     u: string;
   };
-  const sync = sqlite.prepare("select ifnull(max(id), 0) as id from sync_runs").get() as { id: number };
+  const sync = sqlite
+    .prepare(
+      "select ifnull(max(id), 0) as id, ifnull((select status || '|' || ifnull(finished_at, '') from sync_runs order by id desc limit 1), '') as latest from sync_runs",
+    )
+    .get() as { id: number; latest: string };
   // last_played_at on achievement_summaries drives in-progress ordering.
   const achievements = sqlite
     .prepare("select count(*) as n, ifnull(max(synced_at), '') as s, ifnull(max(last_played_at), '') as p from achievement_summaries")
     .get() as { n: number; s: string; p: string };
-  return `${media.n}|${media.u}|${ext.n}|${ext.u}|${sync.id}|${achievements.n}|${achievements.s}|${achievements.p}`;
+  return `${media.n}|${media.u}|${ext.n}|${ext.u}|${sync.id}|${sync.latest}|${achievements.n}|${achievements.s}|${achievements.p}`;
 }
 
 function computeDashboard(): DashboardPayload {
@@ -358,6 +365,7 @@ function computeDashboard(): DashboardPayload {
       detailsJson: schema.mediaItems.detailsJson,
     })
     .from(schema.mediaItems)
+    .orderBy(desc(schema.mediaItems.updatedAt), desc(schema.mediaItems.id))
     .all();
   const hidden = new Set(
     db
@@ -411,7 +419,7 @@ function computeDashboard(): DashboardPayload {
   inProgress.sort((left, right) => {
     const leftStamp = activityStamp(left, lastPlayedByItem.get(left.id) ?? null);
     const rightStamp = activityStamp(right, lastPlayedByItem.get(right.id) ?? null);
-    return rightStamp.localeCompare(leftStamp);
+    return rightStamp.localeCompare(leftStamp) || right.updatedAt.localeCompare(left.updatedAt) || right.id - left.id;
   });
   const activeTotal = inProgress.length;
   const active = libraryCardsByIds(previewActiveItems(inProgress).map((item) => item.id));
@@ -433,7 +441,7 @@ function computeDashboard(): DashboardPayload {
   finished.sort((left, right) => {
     const leftDate = customDates.get(left.id) ?? left.completedAt ?? "";
     const rightDate = customDates.get(right.id) ?? right.completedAt ?? "";
-    return rightDate.localeCompare(leftDate);
+    return rightDate.localeCompare(leftDate) || right.updatedAt.localeCompare(left.updatedAt) || right.id - left.id;
   });
   const recent = libraryCardsByIds(finished.slice(0, 8).map((item) => item.id));
 

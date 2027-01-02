@@ -168,14 +168,16 @@ export function paginateLibrary(
   query: LibraryQuery,
   pageSize = LIBRARY_PAGE_SIZE,
 ): LibraryPage {
-  const filtered = filterLibraryItems(items, tabs, query);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const page = Math.min(query.page, pageCount);
-  const start = (page - 1) * pageSize;
-  const slice = filtered.slice(start, start + pageSize);
   const platforms = [...new Set(items.map((item) => item.platform).filter((value): value is string => Boolean(value)))].sort(
     (left, right) => left.localeCompare(right),
   );
+  const platform = query.platform !== "all" && platforms.includes(query.platform) ? query.platform : "all";
+  const normalized = { ...query, platform };
+  const filtered = filterLibraryItems(items, tabs, normalized);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.min(normalized.page, pageCount);
+  const start = (page - 1) * pageSize;
+  const slice = filtered.slice(start, start + pageSize);
   return {
     items: slice,
     collectionCount: items.length,
@@ -187,7 +189,7 @@ export function paginateLibrary(
     pageSize,
     from: filtered.length === 0 ? 0 : start + 1,
     to: start + slice.length,
-    query: { ...query, page },
+    query: { ...normalized, page },
   };
 }
 

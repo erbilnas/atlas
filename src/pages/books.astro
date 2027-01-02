@@ -13,7 +13,8 @@ const tabs: LibraryTab[] = [
   { id: "backlog", label: "To Read", status: "backlog" },
   { id: "retired", label: "DNF", status: "retired" },
 ];
-const route = resolveLibraryRoute(["book"], tabs, Astro.url, "/books", { rating: true });
+const filters = { rating: true };
+const route = resolveLibraryRoute(["book"], tabs, Astro.url, "/books", filters);
 if ("redirect" in route) {
   return Astro.redirect(route.redirect);
 }
@@ -24,7 +25,7 @@ if ("redirect" in route) {
   <LibraryBrowser
     library={route.library}
     pathname="/books"
-    ratingFilter
+    ratingFilter={filters.rating}
     empty="No books yet. Import a Goodreads CSV from Admin."
     tabs={tabs}
   />

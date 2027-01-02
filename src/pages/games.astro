@@ -14,7 +14,8 @@ const tabs: LibraryTab[] = [
   { id: "retired", label: "Retired", status: "retired" },
   { id: "platinum", label: "100% / Platinum", platinum: true },
 ];
-const route = resolveLibraryRoute(["game"], tabs, Astro.url, "/games", { platforms: true });
+const filters = { platforms: true };
+const route = resolveLibraryRoute(["game"], tabs, Astro.url, "/games", filters);
 if ("redirect" in route) {
   return Astro.redirect(route.redirect);
 }
@@ -25,7 +26,7 @@ if ("redirect" in route) {
   <LibraryBrowser
     library={route.library}
     pathname="/games"
-    platforms
+    platforms={filters.platforms}
     empty="No games yet. Sync HowLongToBeat from Admin."
     tabs={tabs}
   />

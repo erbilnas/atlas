@@ -11,7 +11,7 @@ import {
   type LibraryTab,
 } from "../src/lib/library";
 import { resolveLibraryRoute } from "../src/lib/library-route";
-import type { LibraryCard } from "../src/lib/queries";
+import { listLibrary, type LibraryCard } from "../src/lib/queries";
 import { getDb, schema } from "../src/db";
 
 const tabs: LibraryTab[] = [
@@ -205,6 +205,64 @@ describe("library filter URLs", () => {
       platform: "PC",
       rating: 80,
     });
+  });
+
+  it("drops an unknown platform so the canonical URL shows every title", () => {
+    const items = [card({ id: 1, title: "Hades", platform: "PC" })];
+    const page = paginateLibrary(items, tabs, parseLibraryQuery(new URLSearchParams("platform=Dreamcast"), tabs, { platforms: true }));
+    expect(page.query.platform).toBe("all");
+    expect(page.filteredCount).toBe(1);
+    expect(libraryHref("/games", page.query)).toBe("/games");
+  });
+
+  it("uses the first non-empty source platform for a library card", () => {
+    const db = getDb();
+    const now = new Date().toISOString();
+    const item = db
+      .insert(schema.mediaItems)
+      .values({
+        slug: "library-platform-fallback",
+        mediaType: "game",
+        title: "Platform Fallback",
+        normalizedTitle: "platform fallback",
+        subtitle: "Steam Deck",
+        status: "completed",
+        primarySource: "hltb",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: schema.mediaItems.id })
+      .get();
+    db.insert(schema.sourceRecords)
+      .values({
+        mediaItemId: item.id,
+        source: "hltb",
+        externalId: "library-platform-fallback-hltb",
+        platform: null,
+        syncedAt: now,
+      })
+      .run();
+    db.insert(schema.sourceRecords)
+      .values({
+        mediaItemId: item.id,
+        source: "exophase",
+        externalId: "library-platform-fallback-exo",
+        platform: "PC",
+        syncedAt: now,
+      })
+      .run();
+    expect(listLibrary(["game"]).find((row) => row.slug === "library-platform-fallback")?.platform).toBe("PC");
+  });
+
+  it("redirects an unknown games platform onto the unfiltered library", () => {
+    const route = resolveLibraryRoute(
+      ["game"],
+      tabs,
+      new URL("http://localhost/games?platform=Dreamcast"),
+      "/games",
+      { platforms: true },
+    );
+    expect(route).toEqual({ redirect: "/games" });
   });
 
   it("strips platform from a movies URL that has no platform control", () => {

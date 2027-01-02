@@ -226,4 +226,60 @@ describe("dashboard aggregation", () => {
 
     expect(getDashboard()).not.toBe(before);
   });
+
+  it("orders tied dashboard items by updated time and refreshes last sync when a run finishes", () => {
+    const db = getDb();
+    db.insert(schema.mediaItems)
+      .values({
+        slug: "dashboard-tie-older",
+        mediaType: "movie",
+        title: "Tie Older",
+        normalizedTitle: "tie older",
+        status: "completed",
+        completedAt: "2099-12-31",
+        primarySource: "manual",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      })
+      .run();
+    db.insert(schema.mediaItems)
+      .values({
+        slug: "dashboard-tie-newer",
+        mediaType: "movie",
+        title: "Tie Newer",
+        normalizedTitle: "tie newer",
+        status: "completed",
+        completedAt: "2099-12-31",
+        primarySource: "manual",
+        createdAt: "2026-02-01T00:00:00.000Z",
+        updatedAt: "2026-02-01T00:00:00.000Z",
+      })
+      .run();
+    const running = db
+      .insert(schema.syncRuns)
+      .values({
+        source: "manual",
+        status: "running",
+        startedAt: "2026-03-01T00:00:00.000Z",
+        finishedAt: null,
+      })
+      .returning({ id: schema.syncRuns.id })
+      .get();
+
+    const before = getDashboard();
+    const olderIndex = before.recent.findIndex((item) => item.slug === "dashboard-tie-older");
+    const newerIndex = before.recent.findIndex((item) => item.slug === "dashboard-tie-newer");
+    expect(newerIndex).toBeGreaterThanOrEqual(0);
+    expect(olderIndex).toBeGreaterThan(newerIndex);
+    expect(before.lastSynced).not.toBe("2026-03-02T00:00:00.000Z");
+
+    db.update(schema.syncRuns)
+      .set({ status: "success", finishedAt: "2026-03-02T00:00:00.000Z" })
+      .where(eq(schema.syncRuns.id, running.id))
+      .run();
+
+    const after = getDashboard();
+    expect(after).not.toBe(before);
+    expect(after.lastSynced).toBe("2026-03-02T00:00:00.000Z");
+  });
 });

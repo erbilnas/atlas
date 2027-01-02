@@ -11,7 +11,8 @@ const tabs: LibraryTab[] = [
   { id: "completed", label: "Watched", status: "completed" },
   { id: "watchlist", label: "Watchlist", status: "watchlist" },
 ];
-const route = resolveLibraryRoute(["theater"], tabs, Astro.url, "/theater", { rating: true });
+const filters = { rating: true };
+const route = resolveLibraryRoute(["theater"], tabs, Astro.url, "/theater", filters);
 if ("redirect" in route) {
   return Astro.redirect(route.redirect);
 }
@@ -22,7 +23,7 @@ if ("redirect" in route) {
   <LibraryBrowser
     library={route.library}
     pathname="/theater"
-    ratingFilter
+    ratingFilter={filters.rating}
     empty="No plays yet. Sync Tiyatrolar from Admin."
     tabs={tabs}
   />
