@@ -1,8 +1,9 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { getDb, schema } from "../src/db";
 import { ACTIVE_PREVIEW_LIMIT, aggregateDashboard, previewActiveItems } from "../src/lib/dashboard";
 import { serializeDetails, emptyDetails, compactDetails } from "../src/lib/details";
-import { getDashboard } from "../src/lib/queries";
+import { getDashboard, invalidateDashboardCache } from "../src/lib/queries";
 
 describe("dashboard aggregation", () => {
   it("counts collections, statuses, ratings, months, pages, and genres from stored rows", () => {
@@ -132,5 +133,153 @@ describe("dashboard aggregation", () => {
     expect(dash.active.length).toBe(ACTIVE_PREVIEW_LIMIT);
     expect(dash.active[0]?.title).toBe("Active Show 19");
     expect(dash.stats.inProgress).toBeGreaterThanOrEqual(20);
+  });
+
+  it("reuses a short dashboard cache and refreshes after the catalog changes", () => {
+    const first = getDashboard();
+    const cached = getDashboard();
+    expect(cached.total).toBe(first.total);
+    expect(cached.activeTotal).toBe(first.activeTotal);
+
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.insert(schema.mediaItems)
+      .values({
+        slug: "dashboard-cache-refresh",
+        mediaType: "movie",
+        title: "Cache Refresh",
+        normalizedTitle: "cache refresh",
+        status: "completed",
+        completedAt: "2026-12-30",
+        primarySource: "manual",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const refreshed = getDashboard();
+    expect(refreshed.total).toBe(first.total + 1);
+    expect(refreshed.counts.movie).toBe(first.counts.movie + 1);
+    invalidateDashboardCache();
+    expect(getDashboard().total).toBe(refreshed.total);
+  });
+
+  it("refreshes the dashboard cache when achievement last-played times change", () => {
+    const db = getDb();
+    const now = new Date().toISOString();
+    const older = db
+      .insert(schema.mediaItems)
+      .values({
+        slug: "dashboard-cache-older-play",
+        mediaType: "game",
+        title: "Older Play",
+        normalizedTitle: "older play",
+        status: "playing",
+        primarySource: "manual",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: schema.mediaItems.id })
+      .get();
+    const newer = db
+      .insert(schema.mediaItems)
+      .values({
+        slug: "dashboard-cache-newer-play",
+        mediaType: "game",
+        title: "Newer Play",
+        normalizedTitle: "newer play",
+        status: "playing",
+        primarySource: "manual",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: schema.mediaItems.id })
+      .get();
+    db.insert(schema.achievementSummaries)
+      .values({
+        mediaItemId: older.id,
+        exophaseMasterId: "dashboard-cache-older-play",
+        title: "Older Play",
+        normalizedTitle: "older play",
+        lastPlayedAt: "2026-01-01T00:00:00.000Z",
+        syncedAt: now,
+      })
+      .run();
+    db.insert(schema.achievementSummaries)
+      .values({
+        mediaItemId: newer.id,
+        exophaseMasterId: "dashboard-cache-newer-play",
+        title: "Newer Play",
+        normalizedTitle: "newer play",
+        lastPlayedAt: "2026-06-01T00:00:00.000Z",
+        syncedAt: now,
+      })
+      .run();
+
+    const before = getDashboard();
+    expect(getDashboard()).toBe(before);
+
+    db.update(schema.achievementSummaries)
+      .set({ lastPlayedAt: "2026-12-01T00:00:00.000Z", syncedAt: "2026-12-01T00:00:00.000Z" })
+      .where(eq(schema.achievementSummaries.exophaseMasterId, "dashboard-cache-older-play"))
+      .run();
+
+    expect(getDashboard()).not.toBe(before);
+  });
+
+  it("orders tied dashboard items by updated time and refreshes last sync when a run finishes", () => {
+    const db = getDb();
+    db.insert(schema.mediaItems)
+      .values({
+        slug: "dashboard-tie-older",
+        mediaType: "movie",
+        title: "Tie Older",
+        normalizedTitle: "tie older",
+        status: "completed",
+        completedAt: "2099-12-31",
+        primarySource: "manual",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      })
+      .run();
+    db.insert(schema.mediaItems)
+      .values({
+        slug: "dashboard-tie-newer",
+        mediaType: "movie",
+        title: "Tie Newer",
+        normalizedTitle: "tie newer",
+        status: "completed",
+        completedAt: "2099-12-31",
+        primarySource: "manual",
+        createdAt: "2026-02-01T00:00:00.000Z",
+        updatedAt: "2026-02-01T00:00:00.000Z",
+      })
+      .run();
+    const running = db
+      .insert(schema.syncRuns)
+      .values({
+        source: "manual",
+        status: "running",
+        startedAt: "2026-03-01T00:00:00.000Z",
+        finishedAt: null,
+      })
+      .returning({ id: schema.syncRuns.id })
+      .get();
+
+    const before = getDashboard();
+    const olderIndex = before.recent.findIndex((item) => item.slug === "dashboard-tie-older");
+    const newerIndex = before.recent.findIndex((item) => item.slug === "dashboard-tie-newer");
+    expect(newerIndex).toBeGreaterThanOrEqual(0);
+    expect(olderIndex).toBeGreaterThan(newerIndex);
+    expect(before.lastSynced).not.toBe("2026-03-02T00:00:00.000Z");
+
+    db.update(schema.syncRuns)
+      .set({ status: "success", finishedAt: "2026-03-02T00:00:00.000Z" })
+      .where(eq(schema.syncRuns.id, running.id))
+      .run();
+
+    const after = getDashboard();
+    expect(after).not.toBe(before);
+    expect(after.lastSynced).toBe("2026-03-02T00:00:00.000Z");
   });
 });

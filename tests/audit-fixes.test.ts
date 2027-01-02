@@ -1,15 +1,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import reactRenderer from "@astrojs/react/server.js";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import LibraryBrowser from "../src/components/LibraryBrowser";
+import LibraryBrowser from "../src/components/LibraryBrowser.astro";
 import { getDb, schema } from "../src/db";
 import { getImagesDir } from "../src/lib/config";
+import { paginateLibrary, parseLibraryQuery, type LibraryTab } from "../src/lib/library";
 import type { LibraryCard } from "../src/lib/queries";
 import { coverSrc, coverSrcSet, LIBRARY_COVER_SIZES } from "../src/lib/search";
 import Base from "../src/layouts/Base.astro";
@@ -97,7 +96,7 @@ describe("audit fixes", () => {
     expect(html).toContain('id="main"');
   });
 
-  it("renders library covers with srcset, sizes, and lazy loading after the first row", () => {
+  it("renders library covers with srcset, sizes, and lazy loading after the first row", async () => {
     const items = Array.from({ length: 13 }, (_, index) =>
       card({
         id: index + 1,
@@ -106,13 +105,17 @@ describe("audit fixes", () => {
         coverImageId: index === 12 ? null : 4,
       }),
     );
-    const html = renderToStaticMarkup(
-      createElement(LibraryBrowser, {
-        items,
-        tabs: [{ id: "all", label: "All" }],
+    const tabs: LibraryTab[] = [{ id: "all", label: "All" }];
+    const library = paginateLibrary(items, tabs, parseLibraryQuery(new URLSearchParams(), tabs));
+    const container = await pageContainer();
+    const html = await container.renderToString(LibraryBrowser, {
+      props: {
+        library,
+        tabs,
+        pathname: "/books",
         empty: "None",
-      }),
-    );
+      },
+    });
 
     expect(coverSrc(4)).toBe("/api/images/4?w=200");
     expect(coverSrcSet(4)).toBe("/api/images/4?w=200 200w, /api/images/4?w=400 400w");

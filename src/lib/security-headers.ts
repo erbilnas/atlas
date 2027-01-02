@@ -1,11 +1,7 @@
 import { requestIsHttps } from "./config";
-import {
-  ALLOW_GOOGLE_FONTS,
-  contentSecurityPolicy,
-  permissionsPolicy,
-} from "./node-security-headers.mjs";
+import { contentSecurityPolicy, permissionsPolicy } from "./node-security-headers.mjs";
 
-export { ALLOW_GOOGLE_FONTS, contentSecurityPolicy, permissionsPolicy };
+export { contentSecurityPolicy, permissionsPolicy };
 
 export function applySecurityHeaders(headers: Headers, request: Request, url?: URL): void {
   // Astro SSR pages already emit a hashed CSP header. Keep that policy so island

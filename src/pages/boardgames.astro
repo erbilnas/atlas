@@ -1,20 +1,37 @@
 ---
 import Base from "../layouts/Base.astro";
 import CatalogHeader from "../components/CatalogHeader.astro";
-import LibraryBrowser from "../components/LibraryBrowser";
+import LibraryBrowser from "../components/LibraryBrowser.astro";
 import PoweredByBgg from "../components/PoweredByBgg.astro";
 import { BOARDGAMES_EMPTY_META, isBoardGamesShelfPending } from "../lib/boardgames-shelf";
-import { latestSyncAt, listLibrary } from "../lib/queries";
+import type { LibraryTab } from "../lib/library";
+import { resolveLibraryRoute } from "../lib/library-route";
+import { latestSyncAt } from "../lib/queries";
 
-const items = listLibrary(["boardgame"]);
-const pending = isBoardGamesShelfPending(items.length);
+const tabs: LibraryTab[] = [
+  { id: "all", label: "All" },
+  { id: "completed", label: "Played", status: "completed" },
+  { id: "backlog", label: "Owned", status: "backlog" },
+  { id: "watchlist", label: "Wishlist", status: "watchlist" },
+];
+const route = resolveLibraryRoute(["boardgame"], tabs, Astro.url, "/boardgames");
+if ("redirect" in route) {
+  return Astro.redirect(route.redirect);
+}
+const pending = isBoardGamesShelfPending(route.library.collectionCount);
 ---
 
-<Base title="Board games" current="/boardgames">
+<Base
+  title="Board games"
+  current="/boardgames"
+  canonical={pending ? "/boardgames" : route.canonical}
+  prev={pending ? undefined : route.prev}
+  next={pending ? undefined : route.next}
+>
   <CatalogHeader
     index="05"
     title="BOARD GAMES"
-    count={items.length}
+    count={route.library.collectionCount}
     lastSync={latestSyncAt(["bgg"])}
     meta={pending ? BOARDGAMES_EMPTY_META : undefined}
   />
@@ -74,15 +91,10 @@ const pending = isBoardGamesShelfPending(items.length);
       </section>
     ) : (
       <LibraryBrowser
-        client:load
-        items={items}
+        library={route.library}
+        pathname="/boardgames"
         empty="No board games in the local collection."
-        tabs={[
-          { id: "all", label: "All" },
-          { id: "completed", label: "Played", status: "completed" },
-          { id: "backlog", label: "Owned", status: "backlog" },
-          { id: "watchlist", label: "Wishlist", status: "watchlist" },
-        ]}
+        tabs={tabs}
       />
     )
   }

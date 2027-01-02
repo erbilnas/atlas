@@ -6,9 +6,17 @@ import { views } from "../lib/views";
 interface Props {
   title: string;
   current?: string;
+  canonical?: string;
+  prev?: string;
+  next?: string;
 }
 
-const { title, current = "" } = Astro.props;
+const { title, current = "", canonical, prev, next } = Astro.props;
+const canonicalHref = canonical
+  ? new URL(canonical, Astro.url.origin).href
+  : new URL(Astro.url.pathname, Astro.url.origin).href;
+const prevHref = prev ? new URL(prev, Astro.url.origin).href : undefined;
+const nextHref = next ? new URL(next, Astro.url.origin).href : undefined;
 const links = [
   { href: "/", index: "00", label: "OVERVIEW" },
   { href: "/games", index: "01", label: "GAMES" },
@@ -29,12 +37,10 @@ const links = [
     <title>{title} · Atlas</title>
     <meta name="description" content="Atlas is a personal media hub for games, books, movies, TV shows, board games, and theater." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="canonical" href={canonicalHref} />
+    {prevHref ? <link rel="prev" href={prevHref} /> : null}
+    {nextHref ? <link rel="next" href={nextHref} /> : null}
+    <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>

@@ -1,26 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { wrapHandler } from "../src/lib/node-security-headers.mjs";
-import {
-  ALLOW_GOOGLE_FONTS,
-  applySecurityHeaders,
-  contentSecurityPolicy,
-} from "../src/lib/security-headers";
+import { applySecurityHeaders, contentSecurityPolicy } from "../src/lib/security-headers";
 
 describe("security headers", () => {
-  it("builds a strict CSP that can drop Google Fonts later", () => {
-    const withFonts = contentSecurityPolicy(true);
-    expect(withFonts).toContain("default-src 'self'");
-    expect(withFonts).toContain("script-src 'self'");
-    expect(withFonts).toContain("img-src 'self'");
-    expect(withFonts).toContain("frame-ancestors 'none'");
-    expect(withFonts).toContain("https://fonts.googleapis.com");
-    expect(withFonts).toContain("https://fonts.gstatic.com");
-    expect(withFonts).not.toContain("unsafe-eval");
-
-    const selfHosted = contentSecurityPolicy(false);
+  it("builds a strict CSP for self-hosted fonts", () => {
+    const selfHosted = contentSecurityPolicy();
+    expect(selfHosted).toContain("default-src 'self'");
+    expect(selfHosted).toContain("script-src 'self'");
+    expect(selfHosted).toContain("img-src 'self'");
+    expect(selfHosted).toContain("frame-ancestors 'none'");
+    expect(selfHosted).toContain("font-src 'self'");
     expect(selfHosted).not.toContain("fonts.googleapis.com");
     expect(selfHosted).not.toContain("fonts.gstatic.com");
-    expect(ALLOW_GOOGLE_FONTS).toBe(true);
+    expect(selfHosted).not.toContain("unsafe-eval");
   });
 
   it("sets browser security headers and HSTS only on HTTPS", () => {

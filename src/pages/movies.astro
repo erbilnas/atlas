@@ -1,23 +1,30 @@
 ---
 import Base from "../layouts/Base.astro";
 import CatalogHeader from "../components/CatalogHeader.astro";
-import LibraryBrowser from "../components/LibraryBrowser";
-import { latestSyncAt, listLibrary } from "../lib/queries";
+import LibraryBrowser from "../components/LibraryBrowser.astro";
+import { resolveLibraryRoute } from "../lib/library-route";
+import type { LibraryTab } from "../lib/library";
+import { latestSyncAt } from "../lib/queries";
 
-const items = listLibrary(["movie"]);
+const tabs: LibraryTab[] = [
+  { id: "all", label: "All" },
+  { id: "completed", label: "Watched", status: "completed" },
+  { id: "watchlist", label: "Watchlist", status: "watchlist" },
+];
+const filters = { rating: true };
+const route = resolveLibraryRoute(["movie"], tabs, Astro.url, "/movies", filters);
+if ("redirect" in route) {
+  return Astro.redirect(route.redirect);
+}
 ---
 
-<Base title="Movies" current="/movies">
-  <CatalogHeader index="02" title="MOVIES" count={items.length} lastSync={latestSyncAt(["trakt"])} />
+<Base title="Movies" current="/movies" canonical={route.canonical} prev={route.prev} next={route.next}>
+  <CatalogHeader index="02" title="MOVIES" count={route.library.collectionCount} lastSync={latestSyncAt(["trakt"])} />
   <LibraryBrowser
-    client:load
-    items={items}
-    ratingFilter
+    library={route.library}
+    pathname="/movies"
+    ratingFilter={filters.rating}
     empty="No movies yet. Add TRAKT_CLIENT_ID and sync from Admin."
-    tabs={[
-      { id: "all", label: "All" },
-      { id: "completed", label: "Watched", status: "completed" },
-      { id: "watchlist", label: "Watchlist", status: "watchlist" },
-    ]}
+    tabs={tabs}
   />
 </Base>
