@@ -1,7 +1,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "../../db";
 import { config } from "../config";
-import { sleep } from "../http";
+import { fetchWithRetry, sleep } from "../http";
 import { cacheImage } from "../images";
 import { linkSteamLibraryToGames } from "../matching";
 import { nowIso } from "../normalize";
@@ -252,12 +252,16 @@ export async function mapPool<T>(items: T[], limit: number, worker: (item: T) =>
   await Promise.all(workers);
 }
 
+const STEAM_TIMEOUT_MS = 30_000;
+
 async function steamJson(url: string): Promise<unknown> {
   try {
-    const response = await fetch(url, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(30000),
-    });
+    const response = await fetchWithRetry(() =>
+      fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(STEAM_TIMEOUT_MS),
+      }),
+    );
     if (!response.ok) {
       throw new Error(`Steam request failed (${response.status})`);
     }

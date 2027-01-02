@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { getDb, schema } from "../src/db";
+import { httpRuntime } from "../src/lib/http";
 import {
   canPruneSteamRows,
   decideSteamPrune,
@@ -137,7 +139,12 @@ describe("Steam parsers", () => {
 describe("Steam matching and persistence", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     delete process.env.STEAM_API_KEY;
+  });
+
+  beforeEach(() => {
+    vi.spyOn(httpRuntime, "sleep").mockResolvedValue(undefined);
   });
 
   it("links confident Steam titles to HLTB games and leaves unknown titles unlinked", async () => {
@@ -460,5 +467,33 @@ describe("Steam matching and persistence", () => {
     expect(page.library.some((row) => row.appId === 201 && row.slug)).toBe(true);
     expect(page.totalPlaytimeMinutes).toBeGreaterThanOrEqual(90);
     expect(page.library.find((row) => row.appId === 202)).toBeUndefined();
+  });
+
+  it("retries a transient Steam 429 and then stores the wishlist", async () => {
+    let wishlistCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const url = String(input);
+        if (url.includes("GetWishlist")) {
+          wishlistCalls += 1;
+          if (wishlistCalls === 1) {
+            return new Response("slow down", { status: 429, headers: { "Retry-After": "1" } });
+          }
+          return new Response(JSON.stringify({ response: { items: [{ appid: 81, priority: 0, date_added: 1 }] } }), {
+            status: 200,
+          });
+        }
+        if (url.includes("GetItems")) {
+          return new Response(JSON.stringify({ response: { store_items: [] } }), { status: 200 });
+        }
+        return new Response("unexpected", { status: 500 });
+      }),
+    );
+
+    const result = await syncSteam();
+    expect(wishlistCalls).toBe(2);
+    expect(result.upserted).toBeGreaterThan(0);
+    expect(getDb().select().from(schema.steamWishlist).where(eq(schema.steamWishlist.appId, 81)).get()?.appId).toBe(81);
   });
 });

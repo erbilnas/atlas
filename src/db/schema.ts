@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const mediaTypes = ["game", "book", "movie", "show", "boardgame", "theater"] as const;
 export const mediaStatuses = [
@@ -57,7 +57,11 @@ export const mediaItems = sqliteTable("media_items", {
   primarySource: text("primary_source", { enum: sourceNames }).notNull(),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-});
+}, (table) => [
+  index("media_items_cover_image_id").on(table.coverImageId),
+  index("media_items_media_type").on(table.mediaType),
+  index("media_items_normalized_title").on(table.normalizedTitle),
+]);
 
 export const sourceRecords = sqliteTable(
   "source_records",
@@ -76,7 +80,10 @@ export const sourceRecords = sqliteTable(
     rawJson: text("raw_json"),
     syncedAt: text("synced_at").notNull(),
   },
-  (table) => [uniqueIndex("source_records_source_external_id").on(table.source, table.externalId)],
+  (table) => [
+    uniqueIndex("source_records_source_external_id").on(table.source, table.externalId),
+    index("source_records_media_item_id").on(table.mediaItemId),
+  ],
 );
 
 export const achievementSummaries = sqliteTable("achievement_summaries", {
@@ -99,7 +106,10 @@ export const achievementSummaries = sqliteTable("achievement_summaries", {
   awardsUrl: text("awards_url"),
   rawJson: text("raw_json"),
   syncedAt: text("synced_at").notNull(),
-});
+}, (table) => [
+  index("achievement_summaries_media_item_id").on(table.mediaItemId),
+  index("achievement_summaries_normalized_title").on(table.normalizedTitle),
+]);
 
 export const mediaLinks = sqliteTable("media_links", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -111,7 +121,7 @@ export const mediaLinks = sqliteTable("media_links", {
   matchConfidence: integer("match_confidence").notNull(),
   isManual: integer("is_manual", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),
-});
+}, (table) => [index("media_links_media_item_id").on(table.mediaItemId)]);
 
 export const userExtensions = sqliteTable("user_extensions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -138,7 +148,7 @@ export const syncRuns = sqliteTable("sync_runs", {
   message: text("message"),
   startedAt: text("started_at").notNull(),
   finishedAt: text("finished_at"),
-});
+}, (table) => [index("sync_runs_source_id").on(table.source, table.id)]);
 
 export const oauthTokens = sqliteTable("oauth_tokens", {
   provider: text("provider").primaryKey(),
@@ -163,7 +173,10 @@ export const steamLibrary = sqliteTable("steam_library", {
   storeUrl: text("store_url"),
   rawJson: text("raw_json"),
   syncedAt: text("synced_at").notNull(),
-});
+}, (table) => [
+  index("steam_library_media_item_id").on(table.mediaItemId),
+  index("steam_library_cover_image_id").on(table.coverImageId),
+]);
 
 export const steamWishlist = sqliteTable("steam_wishlist", {
   appId: integer("app_id").primaryKey(),
@@ -179,7 +192,7 @@ export const steamWishlist = sqliteTable("steam_wishlist", {
   storeUrl: text("store_url"),
   rawJson: text("raw_json"),
   syncedAt: text("synced_at").notNull(),
-});
+}, (table) => [index("steam_wishlist_cover_image_id").on(table.coverImageId)]);
 
 export const schedulerState = sqliteTable("scheduler_state", {
   id: text("id").primaryKey(),

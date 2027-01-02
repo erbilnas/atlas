@@ -16,6 +16,7 @@ import {
 import { detailsFromSourceRaw, emptyDetails, mergeDetails, parseDetailsJson } from "./details";
 import { finishedHistoryItems, type HistoryItem, type HistorySourceItem } from "./history";
 import { coverSrc, publicSearchPayload, searchCatalog, type SearchHit } from "./search";
+import { getSchedulerStatus, type SchedulerStatus } from "./scheduler";
 import { isUpNextStatus, toUpNextCandidate, upNextPlatform, type UpNextCandidate } from "./up-next";
 
 export type LibraryCard = {
@@ -402,7 +403,26 @@ export function getItemBySlug(slug: string) {
   return { item, sources, achievements, extension, details };
 }
 
-export function healthSnapshot() {
+export type HealthSnapshot = {
+  ok: true;
+  counts: Record<string, number>;
+  latestSync: Record<string, string | null>;
+  total: number;
+  schedule: Pick<
+    SchedulerStatus,
+    | "enabled"
+    | "intervalHours"
+    | "running"
+    | "lastStartedAt"
+    | "lastFinishedAt"
+    | "lastStatus"
+    | "lastMessage"
+    | "nextRunAt"
+    | "sources"
+  >;
+};
+
+export function healthSnapshot(): HealthSnapshot {
   const db = getDb();
   db.select().from(schema.mediaItems).limit(1).all();
   const items = db.select().from(schema.mediaItems).all();
@@ -421,5 +441,22 @@ export function healthSnapshot() {
       .get();
     latest[source] = run?.finishedAt ?? run?.startedAt ?? null;
   }
-  return { ok: true, counts, latestSync: latest, total: items.length };
+  const schedule = getSchedulerStatus();
+  return {
+    ok: true,
+    counts,
+    latestSync: latest,
+    total: items.length,
+    schedule: {
+      enabled: schedule.enabled,
+      intervalHours: schedule.intervalHours,
+      running: schedule.running,
+      lastStartedAt: schedule.lastStartedAt,
+      lastFinishedAt: schedule.lastFinishedAt,
+      lastStatus: schedule.lastStatus,
+      lastMessage: schedule.lastMessage,
+      nextRunAt: schedule.nextRunAt,
+      sources: schedule.sources,
+    },
+  };
 }

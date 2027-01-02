@@ -338,6 +338,10 @@ export function cachedImageExists(id: number, width: number): boolean {
   return Boolean(file && existsSync(file));
 }
 
+export function cachedImageKnown(id: number): boolean {
+  return Boolean(getDb().select({ id: schema.cachedImages.id }).from(schema.cachedImages).where(eq(schema.cachedImages.id, id)).get());
+}
+
 export const PLACEHOLDER_SVG = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="400" height="600" viewBox="0 0 400 600" role="img" aria-label="No cover">
   <rect width="400" height="600" fill="#EAE5DA"/>

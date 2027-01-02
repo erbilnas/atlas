@@ -228,6 +228,44 @@ describe("audit fixes", () => {
       } as unknown as Parameters<typeof getImage>[0]),
     );
     expect(missing.status).toBe(404);
+
+    const unknown = await Promise.resolve(
+      getImage({
+        params: { id: "999999" },
+        url: new URL("http://localhost/api/images/999999?w=200"),
+      } as unknown as Parameters<typeof getImage>[0]),
+    );
+    expect(unknown.status).toBe(404);
+
+    const placeholder = await Promise.resolve(
+      getImage({
+        params: { id: "placeholder" },
+        url: new URL("http://localhost/api/images/placeholder"),
+      } as unknown as Parameters<typeof getImage>[0]),
+    );
+    expect(placeholder.status).toBe(200);
+    expect(placeholder.headers.get("Content-Type")).toContain("image/svg+xml");
+
+    const pending = getDb()
+      .insert(schema.cachedImages)
+      .values({
+        sourceUrl: "https://covers.example/pending-cover.jpg",
+        source: "manual",
+        hash: "pending-cover",
+        mimeType: "image/webp",
+        status: "pending",
+        fetchedAt: new Date().toISOString(),
+      })
+      .returning({ id: schema.cachedImages.id })
+      .get();
+    const missingFile = await Promise.resolve(
+      getImage({
+        params: { id: String(pending.id) },
+        url: new URL(`http://localhost/api/images/${pending.id}?w=200`),
+      } as unknown as Parameters<typeof getImage>[0]),
+    );
+    expect(missingFile.status).toBe(200);
+    expect(missingFile.headers.get("Content-Type")).toContain("image/svg+xml");
   });
 
   it("renders an item page when stored tags are malformed", async () => {

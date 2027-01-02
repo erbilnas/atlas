@@ -64,5 +64,25 @@ describe("database schema and migrations", () => {
         }),
       ]),
     );
+
+    const indexes = sqlite
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name")
+      .all() as Array<{ name: string }>;
+    const indexNames = indexes.map((index) => index.name);
+    for (const name of [
+      "media_items_cover_image_id",
+      "media_items_media_type",
+      "media_items_normalized_title",
+      "source_records_media_item_id",
+      "achievement_summaries_media_item_id",
+      "achievement_summaries_normalized_title",
+      "media_links_media_item_id",
+      "sync_runs_source_id",
+      "steam_library_media_item_id",
+      "steam_library_cover_image_id",
+      "steam_wishlist_cover_image_id",
+    ]) {
+      expect(indexNames).toContain(name);
+    }
   });
 });

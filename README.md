@@ -115,4 +115,4 @@ The container binds `HOST=0.0.0.0` and `PORT=3000`, runs as the `node` user, and
 
 ## Health
 
-`GET /api/health` returns database status, item counts by type, and the latest sync timestamps.
+`GET /api/health` returns database status, item counts by type, the latest sync timestamps, and the daily schedule. The same snapshot is rendered as HTML at `/health`.
