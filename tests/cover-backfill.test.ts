@@ -12,6 +12,7 @@ import {
   authorsMatch,
   backfillBookCovers,
   enlargeGoogleCoverUrl,
+  isGooglePlaceholderCoverBytes,
   isPlaceholderCoverBytes,
   lookupBookCover,
   nextCoverRetryAt,
@@ -174,7 +175,7 @@ describe("cover candidate validation", () => {
 
   it("rejects the Google Books 575x750 image-not-available placeholder", async () => {
     const placeholder = readFileSync(path.join("tests/fixtures/google-image-not-available.png"));
-    expect(isPlaceholderCoverBytes(placeholder, 575, 750)).toBe(true);
+    expect(isGooglePlaceholderCoverBytes(placeholder, 575, 750)).toBe(true);
     const fetchImpl = vi.fn(async () => imageResponse(placeholder, "image/png"));
     await expect(
       validateCoverCandidate("https://books.google.com/books/content?id=missing&zoom=0", fetchImpl as unknown as typeof fetch, 0),
@@ -358,36 +359,26 @@ describe("cover lookup and backfill", () => {
     expect(finished.found).toBe(0);
   });
 
-  it("does not mark books when Google returns 429 and prefers never-attempted books", async () => {
+  it("records Google 429 deferrals and gives later books a turn on the next run", async () => {
     process.env.ATLAS_SKIP_IMAGE_FETCH = "0";
-    const olderId = await upsertMediaFromSource({
+    const headId = await upsertMediaFromSource({
       mediaType: "book",
-      title: "Older Missing Book",
+      title: "Deferred Head Book",
       subtitle: "Author A",
       status: "backlog",
       primarySource: "goodreads",
       source: "goodreads",
-      externalId: "cover-order-older",
+      externalId: "cover-defer-head",
     });
-    const newerId = await upsertMediaFromSource({
+    const tailId = await upsertMediaFromSource({
       mediaType: "book",
-      title: "Never Attempted Book",
+      title: "Deferred Tail Book",
       subtitle: "Author B",
       status: "backlog",
       primarySource: "goodreads",
       source: "goodreads",
-      externalId: "cover-order-newer",
+      externalId: "cover-defer-tail",
     });
-    getDb()
-      .insert(schema.coverBackfillAttempts)
-      .values({
-        mediaItemId: olderId,
-        attempts: 1,
-        lastAttemptAt: "2026-01-01T00:00:00.000Z",
-        nextRetryAt: "2026-01-02T00:00:00.000Z",
-        lastResult: "missing",
-      })
-      .run();
 
     const seenTitles: string[] = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
@@ -399,20 +390,41 @@ describe("cover lookup and backfill", () => {
       if (parsed?.hostname === "www.googleapis.com") return jsonResponse({ error: "quota" }, 429);
       return new Response(null, { status: 404 });
     });
-    const result = await backfillBookCovers({
+    const first = await backfillBookCovers({
       force: true,
       limit: 1,
       fetchImpl: fetchImpl as unknown as typeof fetch,
       gapMs: 0,
     });
-    expect(result.processed).toBe(1);
-    expect(seenTitles[0]).toBe("Never Attempted Book");
-    const newerAttempt = getDb()
+    expect(first.processed).toBe(1);
+    expect(seenTitles[0]).toBe("Deferred Head Book");
+    const headAttempt = getDb()
       .select()
       .from(schema.coverBackfillAttempts)
-      .where(eq(schema.coverBackfillAttempts.mediaItemId, newerId))
+      .where(eq(schema.coverBackfillAttempts.mediaItemId, headId))
       .get();
-    expect(newerAttempt).toBeUndefined();
+    expect(headAttempt?.lastAttemptAt).toBeTruthy();
+    expect(headAttempt?.attempts).toBe(0);
+    expect(headAttempt?.lastResult).toBe("google-429");
+    expect(headAttempt?.nextRetryAt).toBeTruthy();
+
+    seenTitles.length = 0;
+    resetCoverBackfillForTests();
+    const second = await backfillBookCovers({
+      force: true,
+      limit: 1,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      gapMs: 0,
+    });
+    expect(second.processed).toBe(1);
+    expect(seenTitles[0]).toBe("Deferred Tail Book");
+    const tailAttempt = getDb()
+      .select()
+      .from(schema.coverBackfillAttempts)
+      .where(eq(schema.coverBackfillAttempts.mediaItemId, tailId))
+      .get();
+    expect(tailAttempt?.lastAttemptAt).toBeTruthy();
+    expect(tailAttempt?.attempts).toBe(0);
   });
 
   it("leaves an existing ready cover unchanged", async () => {

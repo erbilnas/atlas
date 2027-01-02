@@ -172,6 +172,15 @@ export function isPlaceholderCoverBytes(bytes: Buffer, width?: number | null, he
   const hash = createHash("sha256").update(bytes).digest("hex");
   if (PLACEHOLDER_HASHES.has(hash)) return true;
   if ((width ?? 0) > 0 && (height ?? 0) > 0 && (width! < COVER_MIN_WIDTH || height! < COVER_MIN_HEIGHT)) return true;
+  return false;
+}
+
+export function isGooglePlaceholderCoverBytes(
+  bytes: Buffer,
+  width?: number | null,
+  height?: number | null,
+): boolean {
+  if (isPlaceholderCoverBytes(bytes, width, height)) return true;
   if (width === 575 && height === 750 && bytes.length < 20_000) return true;
   return false;
 }
@@ -363,7 +372,10 @@ export async function validateCoverCandidate(
     const width = meta.width ?? 0;
     const height = meta.height ?? 0;
     if (width < COVER_MIN_WIDTH || height < COVER_MIN_HEIGHT) return { ok: false, reason: "dimensions" };
-    if (isPlaceholderCoverBytes(fetched.bytes, width, height)) return { ok: false, reason: "placeholder-bytes" };
+    const googleCover = ["books.google.com", "books.googleusercontent.com"].includes(urlHostname(fetched.url) ?? "");
+    if ((googleCover ? isGooglePlaceholderCoverBytes : isPlaceholderCoverBytes)(fetched.bytes, width, height)) {
+      return { ok: false, reason: "placeholder-bytes" };
+    }
     return { ok: true, url: fetched.url, bytes: fetched.bytes };
   } catch {
     return { ok: false, reason: "decode" };
@@ -787,6 +799,12 @@ export async function backfillBookCovers(options: CoverBackfillOptions = {}): Pr
           });
           break;
         case "deferred":
+          writeAttempt(book.id, {
+            attempts: previous?.attempts ?? 0,
+            lastResult: outcome.reason,
+            nextRetryAt: nextCoverRetryAt(previous?.attempts ?? 0, true, now),
+            now: nowStamp,
+          });
           break;
         default: {
           const exhaustive: never = outcome;

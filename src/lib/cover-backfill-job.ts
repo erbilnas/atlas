@@ -46,9 +46,10 @@ export function startCoverBackfillJob(
   if (running) return { started: false, status: getCoverBackfillJobStatus() };
   if (options.force) lastForcedAt = Date.now();
   running = true;
+  const startedAt = nowIso();
   status = {
     running: true,
-    startedAt: nowIso(),
+    startedAt,
     finishedAt: null,
     found: null,
     stillMissing: null,
@@ -59,7 +60,7 @@ export function startCoverBackfillJob(
     .then((result) => {
       status = {
         running: false,
-        startedAt: status.startedAt,
+        startedAt,
         finishedAt: nowIso(),
         found: result.found,
         stillMissing: result.stillMissing,
@@ -70,7 +71,7 @@ export function startCoverBackfillJob(
     .catch((error: unknown) => {
       status = {
         running: false,
-        startedAt: status.startedAt,
+        startedAt,
         finishedAt: nowIso(),
         found: status.found,
         stillMissing: status.stillMissing,
