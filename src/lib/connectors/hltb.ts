@@ -1,6 +1,6 @@
 import { config } from "../config";
 import { compactDetails, emptyDetails, serializeDetails } from "../details";
-import { chromeFetch } from "../http";
+import { chromeFetch, DEFAULT_FETCH_TIMEOUT_MS, fetchWithRetry } from "../http";
 import { linkAchievementsToGames, linkSteamLibraryToGames } from "../matching";
 import { clampRating, parseDate, secondsToMinutes, yearFromDate } from "../normalize";
 import { upsertMediaFromSource } from "../store";
@@ -121,44 +121,61 @@ export function parseHltbPayload(payload: unknown, listHint?: string): ParsedHlt
 }
 
 async function fetchHltbList(userId: string, list: string): Promise<unknown> {
-  const response = await chromeFetch(`https://howlongtobeat.com/api/user/${userId}/games/list`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "*/*",
-      Origin: "https://howlongtobeat.com",
-      Referer: "https://howlongtobeat.com/",
-    },
-    body: JSON.stringify({
-      user_id: Number(userId),
-      toggleType: "Single List",
-      lists: [list],
-      set_playstyle: "comp_plus",
-      name: "",
-      platform: { mode: "include", values: [] },
-      storefront: { mode: "include", values: [] },
-      sortBy: "name",
-      sortFlip: 0,
-      view: "",
-      random: 0,
-      limit: 5000,
-      currentUserHome: false,
+  const response = await fetchWithRetry(() =>
+    chromeFetch(`https://howlongtobeat.com/api/user/${userId}/games/list`, {
+      method: "POST",
+      timeout: DEFAULT_FETCH_TIMEOUT_MS,
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "*/*",
+        Origin: "https://howlongtobeat.com",
+        Referer: "https://howlongtobeat.com/",
+      },
+      body: JSON.stringify({
+        user_id: Number(userId),
+        toggleType: "Single List",
+        lists: [list],
+        set_playstyle: "comp_plus",
+        name: "",
+        platform: { mode: "include", values: [] },
+        storefront: { mode: "include", values: [] },
+        sortBy: "name",
+        sortFlip: 0,
+        view: "",
+        random: 0,
+        limit: 5000,
+        currentUserHome: false,
+      }),
     }),
-  });
+  );
   if (!response.ok) {
     throw new Error(`HLTB list ${list} failed with ${response.status}`);
   }
   return response.json();
 }
 
-export async function syncHltb(): Promise<{ processed: number; upserted: number }> {
+export async function syncHltb(): Promise<{
+  processed: number;
+  upserted: number;
+  partial?: boolean;
+  message?: string;
+}> {
   const userId = config.hltbUserId();
   const seen = new Set<string>();
+  const failedLists: string[] = [];
   let processed = 0;
   let upserted = 0;
+  let succeededLists = 0;
 
   for (const list of LISTS) {
-    const payload = await fetchHltbList(userId, list);
+    let payload: unknown;
+    try {
+      payload = await fetchHltbList(userId, list);
+      succeededLists += 1;
+    } catch (error) {
+      failedLists.push(`${list}: ${error instanceof Error ? error.message : "request failed"}`);
+      continue;
+    }
     const games = parseHltbPayload(payload, list);
     for (const game of games) {
       processed += 1;
@@ -210,7 +227,17 @@ export async function syncHltb(): Promise<{ processed: number; upserted: number 
     }
   }
 
+  if (succeededLists === 0) {
+    throw new Error(`HLTB sync failed. ${failedLists.join("; ")}`);
+  }
+
   linkAchievementsToGames();
   linkSteamLibraryToGames();
-  return { processed, upserted };
+  if (failedLists.length === 0) return { processed, upserted };
+  return {
+    processed,
+    upserted,
+    partial: true,
+    message: `Partial HLTB sync. Failed lists: ${failedLists.join("; ")}`,
+  };
 }

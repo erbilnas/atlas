@@ -59,13 +59,17 @@ function recomputeAchievementLinksIfNeeded(): void {
   }
 }
 
-export function resetDbForTests(): void {
+export function closeDb(): void {
   db = null;
   achievementLinksReady = false;
   if (sqlite) {
     sqlite.close();
     sqlite = null;
   }
+}
+
+export function resetDbForTests(): void {
+  closeDb();
 }
 
 export { schema };

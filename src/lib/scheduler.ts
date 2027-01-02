@@ -24,6 +24,7 @@ export type SchedulerStatus = {
 };
 
 let started = false;
+let stopped = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let running = false;
 
@@ -233,8 +234,21 @@ async function tick(): Promise<void> {
   }
 }
 
+export function isSchedulerSyncRunning(): boolean {
+  return running;
+}
+
+export function stopDailyScheduler(): void {
+  stopped = true;
+  started = false;
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+}
+
 export function startDailyScheduler(): void {
-  if (started) return;
+  if (stopped || started) return;
   if (!shouldStartDailyScheduler()) return;
   started = true;
   try {
@@ -251,6 +265,7 @@ export function startDailyScheduler(): void {
 
 export function resetSchedulerForTests(): void {
   started = false;
+  stopped = false;
   running = false;
   if (timer) {
     clearTimeout(timer);

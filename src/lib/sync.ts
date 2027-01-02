@@ -17,6 +17,7 @@ type SyncResult = {
   processed: number;
   upserted: number;
   skipped?: boolean;
+  partial?: boolean;
   message?: string;
 };
 
@@ -132,7 +133,7 @@ export async function runRecordedJob(
 
   try {
     const result = await work();
-    const status: SyncStatus = result.skipped ? "skipped" : "success";
+    const status: SyncStatus = result.skipped ? "skipped" : result.partial ? "partial" : "success";
     const message = result.message ?? null;
     db.update(schema.syncRuns)
       .set({

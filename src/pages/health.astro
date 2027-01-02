@@ -1,0 +1,96 @@
+---
+import Base from "../layouts/Base.astro";
+import { collectionLabel, formatStamp, sourceLabel } from "../lib/labels";
+import { healthSnapshot } from "../lib/queries";
+import type { MediaType } from "../db/schema";
+
+const health = healthSnapshot();
+const collections: MediaType[] = ["game", "movie", "show", "book", "boardgame", "theater"];
+const sources = ["hltb", "exophase", "trakt", "goodreads", "bgg", "tiyatrolar", "steam"] as const;
+
+function stamp(value: string | null): string {
+  return formatStamp(value) ?? "never";
+}
+---
+
+<Base title="Health" current="/health">
+  <header class="catalog-head">
+    <p class="kicker">HEALTH</p>
+    <h1 class="display">Health</h1>
+    <p class="meta">
+      {health.ok ? "Database reachable" : "Database unavailable"} · {String(health.total).padStart(2, "0")} items indexed
+    </p>
+  </header>
+
+  <section>
+    <div class="section-head">
+      <h2>Counts</h2>
+    </div>
+    <dl class="health-grid">
+      {
+        collections.map((mediaType) => (
+          <div>
+            <dt>{collectionLabel(mediaType)}</dt>
+            <dd class="mono">{health.counts[mediaType] ?? 0}</dd>
+          </div>
+        ))
+      }
+    </dl>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Latest sync</h2>
+    </div>
+    <table class="ledger">
+      <thead>
+        <tr>
+          <th>Source</th>
+          <th>Last run</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          sources.map((source) => (
+            <tr>
+              <td>{sourceLabel(source)}</td>
+              <td class="mono">{stamp(health.latestSync[source] ?? null)}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Daily schedule</h2>
+    </div>
+    <dl class="health-schedule">
+      <div>
+        <dt>Status</dt>
+        <dd>{health.schedule.enabled ? (health.schedule.running ? "Running" : "Enabled") : "Off"}</dd>
+      </div>
+      <div>
+        <dt>Interval</dt>
+        <dd class="mono">{health.schedule.intervalHours} h</dd>
+      </div>
+      <div>
+        <dt>Last finished</dt>
+        <dd class="mono">{stamp(health.schedule.lastFinishedAt)}</dd>
+      </div>
+      <div>
+        <dt>Last result</dt>
+        <dd>{health.schedule.lastStatus ?? "none"}</dd>
+      </div>
+      <div>
+        <dt>Next run</dt>
+        <dd class="mono">{stamp(health.schedule.nextRunAt)}</dd>
+      </div>
+      <div>
+        <dt>Sources</dt>
+        <dd>{health.schedule.sources.map((source) => sourceLabel(source)).join(", ") || "none"}</dd>
+      </div>
+    </dl>
+  </section>
+</Base>

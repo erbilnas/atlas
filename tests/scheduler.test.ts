@@ -6,8 +6,11 @@ import {
   isBuildOrTestRuntime,
   nextSchedulerDelayMs,
   scheduleEnabled,
+  resetSchedulerForTests,
   scheduleIntervalHours,
   shouldStartDailyScheduler,
+  startDailyScheduler,
+  stopDailyScheduler,
 } from "../src/lib/scheduler";
 import { dailySyncSources, isSyncRunning, withSyncLock } from "../src/lib/sync";
 
@@ -100,5 +103,12 @@ describe("daily sync scheduler", () => {
     expect(dailySyncSources({ steam: true, bgg: false })).toEqual(["hltb", "trakt", "steam"]);
     expect(dailySyncSources({ steam: true, bgg: true })).toEqual(["hltb", "trakt", "steam", "bgg"]);
     expect(dailySyncSources({ steam: false, bgg: false })).toEqual(["hltb", "trakt"]);
+  });
+
+  it("stops the daily scheduler and does not start it again", () => {
+    stopDailyScheduler();
+    startDailyScheduler();
+    expect(getSchedulerStatus().running).toBe(false);
+    resetSchedulerForTests();
   });
 });
