@@ -1,45 +1,11 @@
 import { requestIsHttps } from "./config";
+import {
+  ALLOW_GOOGLE_FONTS,
+  contentSecurityPolicy,
+  permissionsPolicy,
+} from "./node-security-headers.mjs";
 
-/**
- * Flip to false after fonts are served from this origin.
- * Google Fonts currently load Inter and IBM Plex Mono from the layout.
- */
-export const ALLOW_GOOGLE_FONTS = true;
-
-const GOOGLE_FONT_STYLE = "https://fonts.googleapis.com";
-const GOOGLE_FONT_FILES = "https://fonts.gstatic.com";
-
-export function contentSecurityPolicy(allowGoogleFonts = ALLOW_GOOGLE_FONTS): string {
-  const styleElem = allowGoogleFonts ? `'self' ${GOOGLE_FONT_STYLE}` : "'self'";
-  const fontSrc = allowGoogleFonts ? `'self' ${GOOGLE_FONT_FILES}` : "'self'";
-  return [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self'",
-    `style-src-elem ${styleElem}`,
-    "style-src-attr 'unsafe-inline'",
-    "img-src 'self'",
-    `font-src ${fontSrc}`,
-    "connect-src 'self'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-  ].join("; ");
-}
-
-export function permissionsPolicy(): string {
-  return [
-    "accelerometer=()",
-    "camera=()",
-    "geolocation=()",
-    "gyroscope=()",
-    "magnetometer=()",
-    "microphone=()",
-    "payment=()",
-    "usb=()",
-  ].join(", ");
-}
+export { ALLOW_GOOGLE_FONTS, contentSecurityPolicy, permissionsPolicy };
 
 export function applySecurityHeaders(headers: Headers, request: Request, url?: URL): void {
   // Astro SSR pages already emit a hashed CSP header. Keep that policy so island

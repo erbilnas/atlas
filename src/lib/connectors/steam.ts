@@ -253,14 +253,20 @@ export async function mapPool<T>(items: T[], limit: number, worker: (item: T) =>
 }
 
 const STEAM_TIMEOUT_MS = 30_000;
+const STEAM_DEADLINE_MS = 60_000;
 
 async function steamJson(url: string): Promise<unknown> {
+  const deadlineAt = Date.now() + STEAM_DEADLINE_MS;
   try {
-    const response = await fetchWithRetry(() =>
-      fetch(url, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(STEAM_TIMEOUT_MS),
-      }),
+    const response = await fetchWithRetry(
+      () => {
+        const remaining = deadlineAt - Date.now();
+        return fetch(url, {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(Math.max(1, Math.min(STEAM_TIMEOUT_MS, remaining))),
+        });
+      },
+      { deadlineMs: STEAM_DEADLINE_MS },
     );
     if (!response.ok) {
       throw new Error(`Steam request failed (${response.status})`);

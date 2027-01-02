@@ -32,8 +32,10 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=prod-deps /app/vendor ./vendor
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/drizzle ./drizzle
+COPY --from=build /app/server.mjs ./server.mjs
+COPY --from=build /app/src/lib/node-security-headers.mjs ./src/lib/node-security-headers.mjs
 COPY package.json ./
 RUN mkdir -p /app/data && chown -R node:node /app/data
 USER node
 EXPOSE 3000
-CMD ["node", "./dist/server/entry.mjs"]
+CMD ["node", "./server.mjs"]

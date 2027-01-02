@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { wrapHandler } from "../src/lib/node-security-headers.mjs";
 import {
   ALLOW_GOOGLE_FONTS,
   applySecurityHeaders,
@@ -46,5 +47,32 @@ describe("security headers", () => {
     applySecurityHeaders(headers, new Request("http://localhost:3000/"), new URL("http://localhost:3000/"));
     expect(headers.get("Content-Security-Policy")).toBe("script-src 'self' 'sha256-abc'");
     expect(headers.get("X-Frame-Options")).toBe("DENY");
+  });
+
+  it("adds security headers to a static response without dropping cache headers", () => {
+    const headers = new Map<string, string>([["cache-control", "public, max-age=31536000, immutable"]]);
+    const res = {
+      headersSent: false,
+      getHeader(name: string) {
+        return headers.get(name.toLowerCase());
+      },
+      setHeader(name: string, value: string) {
+        headers.set(name.toLowerCase(), value);
+      },
+      writeHead() {
+        this.headersSent = true;
+        return this;
+      },
+    };
+    const req = { headers: {}, socket: { encrypted: false } };
+    wrapHandler((_req: unknown, response: { writeHead: (status: number) => unknown }) => {
+      response.writeHead(200);
+    })(req, res);
+
+    expect(headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(headers.get("x-content-type-options")).toBe("nosniff");
+    expect(headers.get("x-frame-options")).toBe("DENY");
+    expect(headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(headers.get("strict-transport-security")).toBeUndefined();
   });
 });

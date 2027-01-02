@@ -12,15 +12,17 @@ function parseRetryAfterMs(retryAfterHeader: string | null, now = Date.now()): n
   if (!raw) return null;
   const seconds = Number(raw);
   if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, MAX_RETRY_WAIT_MS);
+    return seconds * 1000;
   }
   const retryAt = Date.parse(raw);
   if (!Number.isFinite(retryAt)) return null;
-  return Math.min(Math.max(retryAt - now, 0), MAX_RETRY_WAIT_MS);
+  return Math.max(retryAt - now, 0);
 }
 
 export function retryWaitMs(retryAfterHeader: string | null, fallbackMs: number, now = Date.now()): number {
-  return parseRetryAfterMs(retryAfterHeader, now) ?? Math.min(Math.max(fallbackMs, 0), MAX_RETRY_WAIT_MS);
+  const parsed = parseRetryAfterMs(retryAfterHeader, now);
+  if (parsed === null) return Math.min(Math.max(fallbackMs, 0), MAX_RETRY_WAIT_MS);
+  return Math.min(parsed, MAX_RETRY_WAIT_MS);
 }
 
 export function getChromeClient(): Impit {
@@ -57,35 +59,58 @@ export function backoffDelayMs(
   random: () => number = Math.random,
 ): number {
   const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
-  if (retryAfterMs !== null) return retryAfterMs;
+  if (retryAfterMs !== null) {
+    if (retryAfterMs > MAX_RETRY_WAIT_MS) {
+      throw new Error(`Retry-After ${retryAfterMs}ms exceeds the ${MAX_RETRY_WAIT_MS}ms cap`);
+    }
+    return retryAfterMs;
+  }
   const exp = Math.min(500 * 2 ** Math.max(attempt, 0), 8_000);
   const jitter = Math.floor(random() * exp);
   return Math.min(exp + jitter, MAX_RETRY_WAIT_MS);
 }
 
+function retryDelayOrStop(
+  attempt: number,
+  retryAfterHeader: string | null,
+  random?: () => number,
+): number | null {
+  const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
+  if (retryAfterMs !== null && retryAfterMs > MAX_RETRY_WAIT_MS) return null;
+  return backoffDelayMs(attempt, retryAfterHeader, random);
+}
+
 export async function fetchWithRetry<T extends RetryableResponse>(
   run: () => Promise<T>,
-  options?: { attempts?: number; random?: () => number },
+  options?: { attempts?: number; random?: () => number; deadlineMs?: number },
 ): Promise<T> {
   const attempts = options?.attempts ?? DEFAULT_FETCH_ATTEMPTS;
+  const deadlineAt = options?.deadlineMs == null ? null : Date.now() + options.deadlineMs;
+  const pastDeadline = () => deadlineAt !== null && Date.now() >= deadlineAt;
+  const delayFits = (delay: number) => deadlineAt === null || Date.now() + delay <= deadlineAt;
   let lastResponse: T | undefined;
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (pastDeadline()) break;
     try {
       lastResponse = await run();
       lastError = undefined;
       if (lastResponse.ok || !isTransientStatus(lastResponse.status) || attempt === attempts - 1) {
         return lastResponse;
       }
-      await httpRuntime.sleep(backoffDelayMs(attempt, lastResponse.headers.get("retry-after"), options?.random));
+      const delay = retryDelayOrStop(attempt, lastResponse.headers.get("retry-after"), options?.random);
+      if (delay === null || !delayFits(delay)) return lastResponse;
+      await httpRuntime.sleep(delay);
     } catch (error) {
       lastError = error;
       if (!isTransientError(error) || attempt === attempts - 1) throw error;
-      await httpRuntime.sleep(backoffDelayMs(attempt, null, options?.random));
+      const delay = backoffDelayMs(attempt, null, options?.random);
+      if (!delayFits(delay)) throw error;
+      await httpRuntime.sleep(delay);
     }
   }
   if (lastResponse) return lastResponse;
-  throw lastError;
+  throw lastError ?? new Error("Fetch deadline exceeded");
 }
 
 export async function sleep(ms: number): Promise<void> {

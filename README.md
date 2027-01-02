@@ -99,7 +99,7 @@ Public profile identifiers have defaults in `.env.example`.
 
 The standalone server runs one scheduled sync inside the app process. Defaults are HowLongToBeat, Trakt, and Steam. BoardGameGeek is included only when `BGG_API_TOKEN` is set. Goodreads stays CSV-only. Exophase and tiyatrolar stay manual because those hosts return 403 from the server.
 
-- `ATLAS_SYNC_SCHEDULE` defaults to on in production, including the Docker entrypoint `node ./dist/server/entry.mjs`. Set `off`, `false`, or `0` to disable the timer. `astro dev` and `astro preview` skip the timer unless this is explicitly set to `on`.
+- `ATLAS_SYNC_SCHEDULE` defaults to on in production, including the Docker entrypoint `node ./server.mjs`. Set `off`, `false`, or `0` to disable the timer. `astro dev` and `astro preview` skip the timer unless this is explicitly set to `on`.
 - `ATLAS_SYNC_INTERVAL_HOURS` defaults to `24` and is clamped to 1 through 168.
 
 The next run is based on the last recorded scheduled finish time, so a container restart does not start another sync immediately. Admin shows the schedule. The public overview still shows a single last-sync date.

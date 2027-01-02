@@ -496,4 +496,38 @@ describe("Steam matching and persistence", () => {
     expect(result.upserted).toBeGreaterThan(0);
     expect(getDb().select().from(schema.steamWishlist).where(eq(schema.steamWishlist.appId, 81)).get()?.appId).toBe(81);
   });
+
+  it("stops retrying a slow Steam request when the wall-clock deadline is spent", async () => {
+    process.env.STEAM_API_KEY = "test-steam-key";
+    let now = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(httpRuntime, "sleep").mockImplementation(async (ms) => {
+      now += ms;
+    });
+    let wishlistCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const url = String(input);
+        if (url.includes("GetOwnedGames")) {
+          return new Response(JSON.stringify({ response: { game_count: 1, games: [{ appid: 81, name: "Deadline", playtime_forever: 1 }] } }), {
+            status: 200,
+          });
+        }
+        if (url.includes("GetWishlist")) {
+          wishlistCalls += 1;
+          now += 30_000;
+          throw Object.assign(new Error("The operation was aborted"), { name: "TimeoutError" });
+        }
+        if (url.includes("GetItems")) {
+          return new Response(JSON.stringify({ response: { store_items: [] } }), { status: 200 });
+        }
+        return new Response("unexpected", { status: 500 });
+      }),
+    );
+
+    const result = await syncSteam();
+    expect(wishlistCalls).toBe(2);
+    expect(result.message).toMatch(/aborted|deadline|Steam request failed/);
+  });
 });
